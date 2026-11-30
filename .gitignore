@@ -1,0 +1,19 @@
+# Arquivos temporarios do Visual Studio
+.vs/
+*.user
+*.suo
+*.VC.db
+*.VC.opendb
+
+# Arquivos de compilacao
+x64/
+x86/
+Debug/
+Release/
+*.obj
+*.pdb
+*.ilk
+*.exe
+
+# Dependencias do NuGet
+packages/
