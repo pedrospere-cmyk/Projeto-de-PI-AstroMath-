@@ -30,6 +30,9 @@
 #define SHIP_RADIUS 50.0f
 #define INVULNERABILITY_TIME 120
 #define MAX_ASTEROIDES 3
+#define MAX_NIVEL 5
+#define PONTOS_POR_NIVEL 500
+#define AUMENTO_VELOCIDADE 0.2f
 
 typedef struct {
     int answer;
@@ -225,8 +228,14 @@ int main(void)
 
     float ship_x = SHIP_NOSE_X;
     float ship_y = ALTURA / 2.0f;
+
+	score = 0;
+	lives = 3;
+
     bool game_over = false;
     int invulnerabilidade = 0;
+    int nivel = 1;
+    float multiplicador_velocidade = 1.0f;
     // =================================
     // INICIALIZACAO DO ALLEGRO
     // =================================
@@ -396,6 +405,7 @@ int main(void)
                 lives = 3;
                 game_over = false;
                 invulnerabilidade = 0;
+                multiplicador_velocidade = 1.0f;
 
                 // Reiniciar a nave
                 ship_x = SHIP_NOSE_X;
@@ -451,8 +461,7 @@ int main(void)
                     ship_y = ALTURA / 2.0f;
 
                     // Reiniciar o asteroide
-                    asteroides[0].x = 1300.0f;
-                    asteroides[0].y = 650.0f;
+                    reset_asteroides(asteroides);
 
                     shot.active = false;
                     scratch_length = 0;
@@ -539,6 +548,19 @@ int main(void)
 
             if (telaAtual == JOGO && !game_over) {
 
+                // Calcular o nivel atual
+                nivel = 1 + score / PONTOS_POR_NIVEL;
+
+                // Limitar o nivel maximo
+                if (nivel > MAX_NIVEL)
+                {
+                    nivel = MAX_NIVEL;
+                }
+
+                // Calcular multiplicador de velocidade
+                multiplicador_velocidade = 1.0f +
+                    (nivel - 1) * AUMENTO_VELOCIDADE;
+
                 // Atualizar tempo de invulnerabilidade
                 if (invulnerabilidade > 0)
                 {
@@ -593,7 +615,7 @@ int main(void)
                 // Movimentacao do asteroide
 				for (int i = 0; i < MAX_ASTEROIDES; ++i)
 				{
-					asteroides[i].x -= asteroides[i].velocidade;
+					asteroides[i].x -= asteroides[i].velocidade * multiplicador_velocidade;
 
 					if (asteroides[i].x + asteroides[i].raio < 0)
 					{
@@ -735,6 +757,8 @@ int main(void)
                 draw_textf(font, cyan, LARGURA - 55, 55, ALLEGRO_ALIGN_RIGHT, "PONTOS: %d", score);
                 draw_text(font, white, LARGURA / 2, 65, ALLEGRO_ALIGN_CENTRE, "ASTROMATH");
                 draw_text(font, white, LARGURA / 2, 190, ALLEGRO_ALIGN_CENTRE, question);
+                draw_textf(font, cyan, LARGURA - 55, 100,
+                    ALLEGRO_ALIGN_RIGHT, "NIVEL: %d", nivel);
 
                 // Area de rascunho
                 al_draw_rounded_rectangle(560, 270, 1360, 360, 18, 18, cyan, 3);
