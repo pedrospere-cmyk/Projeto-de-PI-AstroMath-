@@ -63,22 +63,31 @@ static void draw_textf(ALLEGRO_FONT* font, ALLEGRO_COLOR color,
 }
 
 // Cria um tiro na direcao do inimigo escolhido, se nao houver outro ativo.
-static void fire_at(int target, float ship_y, Shot* shot) {
+static void fire_at(int target, float ship_x,
+    float ship_y, Shot* shot) {
+
     if (shot->active) return;
 
     float target_y = lane_y(target);
-    float dx = ENEMY_X - SHIP_NOSE_X;
+
+    float dx = ENEMY_X - ship_x;
     float dy = target_y - ship_y;
+
     float distance = sqrtf(dx * dx + dy * dy);
-    shot->x = SHIP_NOSE_X;
+
+    shot->x = ship_x;
     shot->y = ship_y;
+
     shot->vx = SHOT_SPEED * dx / distance;
     shot->vy = SHOT_SPEED * dy / distance;
+
     shot->target = target;
-    shot->bonus = fabsf(dy) <= ALIGNMENT_RANGE ? ALIGNMENT_BONUS : 0;
+
+    shot->bonus = fabsf(dy) <= ALIGNMENT_RANGE
+        ? ALIGNMENT_BONUS : 0;
+
     shot->active = true;
 }
-
 // Sorteia uma conta e retorna o resultado correto.
 static int question_result(char question[128]) {
     int result;
@@ -184,6 +193,8 @@ int main(void)
     char scratchpad[16] = "";
     int scratch_length = 0;
     int correct = 0, score = 0, lives = 3;
+
+    float ship_x = SHIP_NOSE_X;
     float ship_y = ALTURA / 2.0f;
     bool game_over = false;
 
@@ -469,10 +480,34 @@ if (bitmap_Jogador)
             }
 
             if (telaAtual == JOGO && !game_over) {
-                if (keys[ALLEGRO_KEY_UP]) ship_y -= 4.0f;
-                if (keys[ALLEGRO_KEY_DOWN]) ship_y += 4.0f;
-                if (ship_y < 180.0f) ship_y = 180.0f;
-                if (ship_y > ALTURA - 150.0f) ship_y = ALTURA - 150.0f;
+
+                // Movimentacao vertical
+                if (keys[ALLEGRO_KEY_UP] || keys[ALLEGRO_KEY_W])
+                    ship_y -= 4.0f;
+
+                if (keys[ALLEGRO_KEY_DOWN] || keys[ALLEGRO_KEY_S])
+                    ship_y += 4.0f;
+
+                // Movimentacao horizontal
+                if (keys[ALLEGRO_KEY_LEFT] || keys[ALLEGRO_KEY_A])
+                    ship_x -= 4.0f;
+
+                if (keys[ALLEGRO_KEY_RIGHT] || keys[ALLEGRO_KEY_D])
+                    ship_x += 4.0f;
+
+                // Limites verticais
+                if (ship_y < 180.0f)
+                    ship_y = 180.0f;
+
+                if (ship_y > ALTURA - 150.0f)
+                    ship_y = ALTURA - 150.0f;
+
+                // Limites horizontais provisórios
+                if (ship_x < 230.0f)
+                    ship_x = 230.0f;
+
+                if (ship_x > 1300.0f)
+                    ship_x = 1300.0f;
 
                 if (shot.active) {
                     shot.x += shot.vx;
@@ -589,10 +624,10 @@ if (bitmap_Jogador)
                     bitmap_Jogador,
                     frameAtual * larguraFrame, 0,   // Coordenada X, Y do frame atual na imagem
                     larguraFrame, alturaFrame,       // Largura e altura de um frame individual
-                    SHIP_NOSE_X - (larguraFrame / 2), ship_y - (alturaFrame / 2), // Posicao na tela
-                    0                                // Flags (ex: espelhamento)
+                    ship_x - (larguraFrame / 2),
+                    ship_y - (alturaFrame / 2),
                 );
-                draw_text(font, white, 160, ship_y + 72, ALLEGRO_ALIGN_CENTRE, "NAVE");
+                draw_text(font, white, ship_x, ship_y + 72, ALLEGRO_ALIGN_CENTRE, "NAVE");
 
                 // Inimigos e respostas
                 for (int i = 0; i < ENEMIES; ++i) {
