@@ -30,6 +30,7 @@
 #define SHIP_RADIUS 50.0f
 #define INVULNERABILITY_TIME 120
 #define MAX_ASTEROIDES 3
+#define MAX_PARTICULAS 150
 #define MAX_NIVEL 5
 #define PONTOS_POR_NIVEL 500
 #define AUMENTO_VELOCIDADE 0.2f
@@ -54,6 +55,16 @@ typedef struct {
     float velocidade;
 } Asteroid;
 
+typedef struct {
+    float x;
+    float y;
+    float vx;
+    float vy;
+    float tamanho;
+    float vida;
+    bool ativa;
+} Particula;
+
 // Sorteia um numero inteiro dentro do intervalo informado.
 static int random_between(int low, int high) {
     return low + rand() % (high - low + 1);
@@ -70,6 +81,97 @@ static void reset_asteroides(Asteroid asteroides[])
 }
 
 // Calcula a posicao vertical de cada faixa de inimigo.
+static void criar_explosao(Particula particulas[],
+    float x, float y)
+{
+    int criadas = 0;
+
+    for (int i = 0; i < MAX_PARTICULAS; i++)
+    {
+        if (!particulas[i].ativa)
+        {
+            particulas[i].x = x;
+            particulas[i].y = y;
+
+            particulas[i].vx = random_between(-6, 6);
+            particulas[i].vy = random_between(-6, 6);
+
+            particulas[i].tamanho = random_between(3, 8);
+            particulas[i].vida = random_between(20, 45);
+
+            particulas[i].ativa = true;
+
+            criadas++;
+
+            if (criadas >= 30)
+                break;
+        }
+    }
+}
+static void atualizar_particulas(Particula particulas[])
+{
+    for (int i = 0; i < MAX_PARTICULAS; i++)
+    {
+        if (particulas[i].ativa)
+        {
+            particulas[i].x += particulas[i].vx;
+            particulas[i].y += particulas[i].vy;
+
+            particulas[i].vida -= 1.0f;
+
+            particulas[i].tamanho *= 0.97f;
+
+            if (particulas[i].vida <= 0)
+            {
+                particulas[i].ativa = false;
+            }
+        }
+    }
+}
+static void desenhar_particulas(Particula particulas[])
+{
+    for (int i = 0; i < MAX_PARTICULAS; i++)
+    {
+        if (particulas[i].ativa)
+        {
+            float x = particulas[i].x;
+            float y = particulas[i].y;
+            float tamanho = particulas[i].tamanho;
+
+            float alpha = fminf(particulas[i].vida / 15.0f, 1.0f);
+
+            ALLEGRO_COLOR cor;
+
+            if (particulas[i].vida > 30)
+                cor = al_map_rgba_f(1.0f, 0.9f, 0.4f, alpha);
+            else if (particulas[i].vida > 15)
+                cor = al_map_rgba_f(1.0f, 0.55f, 0.12f, alpha);
+            else
+                cor = al_map_rgba_f(
+                    0.78f * alpha,
+                    0.20f * alpha,
+                    0.08f * alpha,
+                    alpha
+                );
+
+            al_draw_filled_rectangle(
+                x - tamanho / 2.0f,
+                y - tamanho / 2.0f,
+                x + tamanho / 2.0f,
+                y + tamanho / 2.0f,
+                cor
+            );
+        }
+    }
+}
+static void reset_particulas(Particula particulas[])
+{
+    for (int i = 0; i < MAX_PARTICULAS; i++)
+    {
+        particulas[i].ativa = false;
+    }
+}
+
 static float lane_y(int lane) {
     return FIRST_LANE_Y + lane * LANE_GAP;
 }
@@ -192,6 +294,7 @@ int main(void)
     ALLEGRO_BITMAP* bitmap_Tela1 = NULL;
     ALLEGRO_BITMAP* bitmap_Fase = NULL;
     ALLEGRO_BITMAP* bitmap_Jogador = NULL; // <--- Spritesheet animada do jogador
+    ALLEGRO_BITMAP* bitmap_Asteroide = NULL;
     ALLEGRO_FONT* font = NULL;
 
     ALLEGRO_EVENT_QUEUE* fila = NULL;
@@ -210,9 +313,15 @@ int main(void)
     int contadorAnimacao = 0;
     int totalFrames = 4; // A imagem possui 4 quadros na horizontal
 
+    // Variaveis da animacao dos asteroides
+    int frameAtualAst = 0;
+    int contadorAnimacaoAst = 0;
+    int totalFramesAst = 4;
+
     // Variaveis do Jogo (Fase)
     Enemy enemies[ENEMIES];
     Shot shot = { 0 };
+    Particula particulas[MAX_PARTICULAS] = { 0 };
 
     Asteroid asteroides[MAX_ASTEROIDES] = {
     { 1300.0f, 650.0f, 32.0f, 3.0f },
@@ -236,6 +345,7 @@ int main(void)
     int invulnerabilidade = 0;
     int nivel = 1;
     float multiplicador_velocidade = 1.0f;
+
     // =================================
     // INICIALIZACAO DO ALLEGRO
     // =================================
@@ -288,6 +398,7 @@ int main(void)
 
     // CARREGAR SPRITESHEET DO JOGADOR
     bitmap_Jogador = al_load_bitmap("jogador.png");
+
     if (!bitmap_Jogador)
     {
         printf("ERRO: nao foi possivel carregar jogador.png!\n");
@@ -297,6 +408,21 @@ int main(void)
     font = al_load_ttf_font("C:\\Windows\\Fonts\\arial.ttf", 36, 0);
     if (!font) {
         font = al_create_builtin_font();
+    }
+
+    // Carregar spritesheet do asteroide
+    printf("Arquivo asteroide.png existe: %d\n",
+        al_filename_exists("asteroide.png"));
+
+    bitmap_Asteroide = al_load_bitmap("asteroide.png");
+
+    if (!bitmap_Asteroide)
+    {
+        printf("ERRO: nao foi possivel carregar asteroide.png!\n");
+    }
+    else
+    {
+        printf("Sprite do asteroide carregado com sucesso!\n");
     }
 
     // =================================
@@ -311,6 +437,7 @@ int main(void)
         al_destroy_bitmap(bitmap_Tela1);
         if (bitmap_Fase) al_destroy_bitmap(bitmap_Fase);
         if (bitmap_Jogador) al_destroy_bitmap(bitmap_Jogador);
+        if (bitmap_Asteroide) al_destroy_bitmap(bitmap_Asteroide);
         if (font) al_destroy_font(font);
         return -1;
     }
@@ -327,6 +454,9 @@ int main(void)
     if (bitmap_Jogador)
         al_convert_bitmap(bitmap_Jogador);
 
+    if (bitmap_Asteroide)
+        al_convert_bitmap(bitmap_Asteroide);
+
     printf("Menu na RAM: %d\n",
         (al_get_bitmap_flags(bitmap_Tela1)
             & ALLEGRO_MEMORY_BITMAP) != 0);
@@ -334,6 +464,13 @@ int main(void)
     printf("Nave na RAM: %d\n",
         (al_get_bitmap_flags(bitmap_Jogador)
             & ALLEGRO_MEMORY_BITMAP) != 0);
+
+    if (bitmap_Asteroide)
+    {
+        printf("Asteroide na RAM: %d\n",
+            (al_get_bitmap_flags(bitmap_Asteroide)
+                & ALLEGRO_MEMORY_BITMAP) != 0);
+    }
 
     // =================================
     // FILA DE EVENTOS E TIMER
@@ -351,6 +488,7 @@ int main(void)
         al_destroy_bitmap(bitmap_Tela1);
         if (bitmap_Fase) al_destroy_bitmap(bitmap_Fase);
         if (bitmap_Jogador) al_destroy_bitmap(bitmap_Jogador);
+        if (bitmap_Asteroide) al_destroy_bitmap(bitmap_Asteroide);
         if (font) al_destroy_font(font);
         al_destroy_display(janela);
 
@@ -405,6 +543,7 @@ int main(void)
                 lives = 3;
                 game_over = false;
                 invulnerabilidade = 0;
+                nivel = 1;
                 multiplicador_velocidade = 1.0f;
 
                 // Reiniciar a nave
@@ -413,6 +552,7 @@ int main(void)
 
                 // Reiniciar o asteroide
                 reset_asteroides(asteroides);
+                reset_particulas(particulas);
 
                 shot.active = false;
                 scratch_length = 0;
@@ -455,6 +595,8 @@ int main(void)
                     lives = 3;
                     game_over = false;
                     invulnerabilidade = 0;
+                    nivel = 1;
+                    multiplicador_velocidade = 1.0f;
 
                     // Reiniciar a nave
                     ship_x = SHIP_NOSE_X;
@@ -538,7 +680,19 @@ int main(void)
             redesenhar = true;
 
             // Atualizar animacao da nave (idle) a cada 8 ticks
+
             if (telaAtual == JOGO) {
+
+                atualizar_particulas(particulas);
+
+                contadorAnimacaoAst++;
+
+                if (contadorAnimacaoAst >= 6)
+                {
+                    frameAtualAst = (frameAtualAst + 1) % totalFramesAst;
+                    contadorAnimacaoAst = 0;
+                }
+
                 contadorAnimacao++;
                 if (contadorAnimacao >= 8) {
                     frameAtual = (frameAtual + 1) % totalFrames;
@@ -638,7 +792,10 @@ int main(void)
                         distancia <= SHIP_RADIUS + asteroides[i].raio)
                     {
                         lives--;
+
                         invulnerabilidade = INVULNERABILITY_TIME;
+
+                        criar_explosao(particulas, ship_x, ship_y);
 
                         printf("COLISAO! Asteroide: %d | Vidas: %d\n",
                             i, lives);
@@ -772,13 +929,39 @@ int main(void)
                 draw_text(font, white, LARGURA / 2, 295, ALLEGRO_ALIGN_CENTRE, scratch_text);
 
                 // Desenhar asteroide
-                for(int i = 0; i < MAX_ASTEROIDES; ++i) {
-                    al_draw_filled_circle(
-                        asteroides[i].x,
-                        asteroides[i].y,
-                        asteroides[i].raio,
-                        al_map_rgb(110, 110, 130)
-                    );
+                for (int i = 0; i < MAX_ASTEROIDES; ++i)
+                {
+                    if (bitmap_Asteroide)
+                    {
+                        int larguraFrameAst =
+                            al_get_bitmap_width(bitmap_Asteroide) / totalFramesAst;
+                        int alturaFrameAst = al_get_bitmap_height(bitmap_Asteroide);
+
+                        float escala = (asteroides[i].raio * 2.0f) /
+                            (larguraFrameAst * 0.60f);
+
+                        float largura = larguraFrameAst * escala;
+                        float altura = alturaFrameAst * escala;
+                        int frameIndividual = (frameAtualAst + i) % totalFramesAst;
+                        al_draw_scaled_bitmap(
+                            bitmap_Asteroide,
+                            frameIndividual * larguraFrameAst, 0,
+                            larguraFrameAst, alturaFrameAst,
+                            asteroides[i].x - largura * 0.40f,
+                            asteroides[i].y - altura / 2.0f,
+                            largura, altura,
+                            0
+                        );
+                    }
+                    else
+                    {
+                        al_draw_filled_circle(
+                            asteroides[i].x,
+                            asteroides[i].y,
+                            asteroides[i].raio,
+                            al_map_rgb(110, 110, 130)
+                        );
+                    }
                 }
 
                 // DESENHAR O JOGADOR
@@ -822,6 +1005,9 @@ int main(void)
                             "TIRO ALINHADO: +50 SE ACERTAR");
                     }
                 }
+
+                // Desenhar efeitos de explosao
+                desenhar_particulas(particulas);
 
                 // Game Over
                 if (game_over) {
@@ -872,8 +1058,10 @@ int main(void)
 
     al_destroy_bitmap(bitmap_Tela1);
     if (bitmap_Fase) al_destroy_bitmap(bitmap_Fase);
-    if (bitmap_Jogador) al_destroy_bitmap(bitmap_Jogador); // <--- Liberar bitmap do jogador
+    if (bitmap_Asteroide) al_destroy_bitmap(bitmap_Asteroide);
+    if (bitmap_Jogador) al_destroy_bitmap(bitmap_Jogador);
     if (font) al_destroy_font(font);
+
     al_destroy_timer(timer);
     al_destroy_event_queue(fila);
     al_destroy_display(janela);
