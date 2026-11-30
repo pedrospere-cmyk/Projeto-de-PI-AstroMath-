@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <string.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <time.h>
@@ -26,6 +27,8 @@
 #define LANE_GAP 150.0f
 #define ALIGNMENT_RANGE 45.0f
 #define ALIGNMENT_BONUS 50
+#define SHIP_RADIUS 50.0f
+#define INVULNERABILITY_TIME 120
 
 typedef struct {
     int answer;
@@ -38,6 +41,14 @@ typedef struct {
     int bonus;
     bool active;
 } Shot;
+
+// Estrutura do asteroide
+typedef struct {
+    float x;
+    float y;
+    float raio;
+    float velocidade;
+} Asteroid;
 
 // Sorteia um numero inteiro dentro do intervalo informado.
 static int random_between(int low, int high) {
@@ -188,6 +199,12 @@ int main(void)
     // Variaveis do Jogo (Fase)
     Enemy enemies[ENEMIES];
     Shot shot = { 0 };
+    Asteroid asteroide = {
+    1300.0f,
+    650.0f,
+    32.0f,
+    3.0f
+    };
     bool keys[ALLEGRO_KEY_MAX] = { false };
     char question[128];
     char scratchpad[16] = "";
@@ -197,7 +214,7 @@ int main(void)
     float ship_x = SHIP_NOSE_X;
     float ship_y = ALTURA / 2.0f;
     bool game_over = false;
-
+    int invulnerabilidade = 0;
     // =================================
     // INICIALIZACAO DO ALLEGRO
     // =================================
@@ -281,13 +298,13 @@ int main(void)
 
     al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP);
 
-al_convert_bitmap(bitmap_Tela1);
+    al_convert_bitmap(bitmap_Tela1);
 
-if (bitmap_Fase)
-    al_convert_bitmap(bitmap_Fase);
+    if (bitmap_Fase)
+        al_convert_bitmap(bitmap_Fase);
 
-if (bitmap_Jogador)
-    al_convert_bitmap(bitmap_Jogador);
+    if (bitmap_Jogador)
+        al_convert_bitmap(bitmap_Jogador);
 
     printf("Menu na RAM: %d\n",
         (al_get_bitmap_flags(bitmap_Tela1)
@@ -361,10 +378,21 @@ if (bitmap_Jogador)
             if (mouseX >= 650 && mouseX <= 1270 && mouseY >= 500 && mouseY <= 610)
             {
                 telaAtual = JOGO;
+                memset(keys, 0, sizeof(keys));
+
                 score = 0;
                 lives = 3;
                 game_over = false;
+                invulnerabilidade = 0;
+
+                // Reiniciar a nave
+                ship_x = SHIP_NOSE_X;
                 ship_y = ALTURA / 2.0f;
+
+                // Reiniciar o asteroide
+                asteroide.x = 1300.0f;
+                asteroide.y = 650.0f;
+
                 shot.active = false;
                 scratch_length = 0;
                 scratchpad[0] = '\0';
@@ -384,6 +412,11 @@ if (bitmap_Jogador)
             }
         }
 
+        if (evento.type == ALLEGRO_EVENT_DISPLAY_SWITCH_OUT)
+        {
+            memset(keys, 0, sizeof(keys));
+        }
+
         // =================================
         // EVENTOS DA FASE (JOGO)
         // =================================
@@ -394,13 +427,26 @@ if (bitmap_Jogador)
                 keys[key] = true;
 
                 if (game_over && key == ALLEGRO_KEY_R) {
+
+                    memset(keys, 0, sizeof(keys));
+
                     score = 0;
                     lives = 3;
                     game_over = false;
+                    invulnerabilidade = 0;
+
+                    // Reiniciar a nave
+                    ship_x = SHIP_NOSE_X;
                     ship_y = ALTURA / 2.0f;
+
+                    // Reiniciar o asteroide
+                    asteroide.x = 1300.0f;
+                    asteroide.y = 650.0f;
+
                     shot.active = false;
                     scratch_length = 0;
                     scratchpad[0] = '\0';
+
                     new_question(question, &correct, enemies);
                     redesenhar = true;
                 }
@@ -441,7 +487,7 @@ if (bitmap_Jogador)
                     float y = lane_y(i);
                     if (evento.mouse.x >= 1370 && evento.mouse.x <= 1810 &&
                         evento.mouse.y >= y - 55 && evento.mouse.y <= y + 55) {
-                        fire_at(i, ship_y, &shot);
+                        fire_at(i, ship_x, ship_y, &shot);
                         redesenhar = true;
                         break;
                     }
@@ -456,6 +502,7 @@ if (bitmap_Jogador)
             {
                 if (telaAtual != MENU)
                 {
+                    memset(keys, 0, sizeof(keys));
                     telaAtual = MENU;
                 }
                 else
@@ -481,19 +528,42 @@ if (bitmap_Jogador)
 
             if (telaAtual == JOGO && !game_over) {
 
+                // Atualizar tempo de invulnerabilidade
+                if (invulnerabilidade > 0)
+                {
+                    invulnerabilidade--;
+                }
+
+                // Velocidade da nave
+                float velocidade = 4.0f;
+
+                // Vetor de direcao
+                float dx = 0.0f;
+                float dy = 0.0f;
+
                 // Movimentacao vertical
                 if (keys[ALLEGRO_KEY_UP] || keys[ALLEGRO_KEY_W])
-                    ship_y -= 4.0f;
+                    dy -= 1.0f;
 
                 if (keys[ALLEGRO_KEY_DOWN] || keys[ALLEGRO_KEY_S])
-                    ship_y += 4.0f;
+                    dy += 1.0f;
 
                 // Movimentacao horizontal
                 if (keys[ALLEGRO_KEY_LEFT] || keys[ALLEGRO_KEY_A])
-                    ship_x -= 4.0f;
+                    dx -= 1.0f;
 
                 if (keys[ALLEGRO_KEY_RIGHT] || keys[ALLEGRO_KEY_D])
-                    ship_x += 4.0f;
+                    dx += 1.0f;
+
+                // Calcular o modulo do vetor
+                float modulo = sqrtf(dx * dx + dy * dy);
+
+                // Normalizar e atualizar a posicao
+                if (modulo > 0.0f)
+                {
+                    ship_x += (dx / modulo) * velocidade;
+                    ship_y += (dy / modulo) * velocidade;
+                }
 
                 // Limites verticais
                 if (ship_y < 180.0f)
@@ -508,6 +578,42 @@ if (bitmap_Jogador)
 
                 if (ship_x > 1300.0f)
                     ship_x = 1300.0f;
+
+                // Movimentacao do asteroide
+                asteroide.x -= asteroide.velocidade;
+
+                // Reposicionar quando sair da tela
+                if (asteroide.x + asteroide.raio < 0)
+                {
+                    asteroide.x = LARGURA + asteroide.raio;
+                    asteroide.y = random_between(420, 850);
+                }
+
+                // Colisao entre a nave e o asteroide
+                float distanciaX = asteroide.x - ship_x;
+                float distanciaY = asteroide.y - ship_y;
+
+                float distancia = sqrtf(
+                    distanciaX * distanciaX +
+                    distanciaY * distanciaY
+                );
+
+                if (invulnerabilidade == 0 && distancia <= SHIP_RADIUS + asteroide.raio)
+                {
+                    lives--;
+                    invulnerabilidade = INVULNERABILITY_TIME;
+
+                    printf("COLISAO! Vidas restantes: %d\n", lives);
+
+                    asteroide.x = LARGURA + asteroide.raio;
+                    asteroide.y = random_between(420, 850);
+
+                    if (lives <= 0)
+                    {
+                        game_over = true;
+                        shot.active = false;
+                    }
+                }
 
                 if (shot.active) {
                     shot.x += shot.vx;
@@ -549,7 +655,7 @@ if (bitmap_Jogador)
             // =================================
             // MENU PRINCIPAL
             // =================================
-            
+
             if (telaAtual == MENU)
             {
                 al_draw_scaled_bitmap(
@@ -615,19 +721,33 @@ if (bitmap_Jogador)
                 }
                 draw_text(font, white, LARGURA / 2, 295, ALLEGRO_ALIGN_CENTRE, scratch_text);
 
-                // DESENHAR O JOGADOR USANDO A SPRITESHEET ANIMADA (IDLE)
+                // Desenhar asteroide
+                al_draw_filled_circle(
+                    asteroide.x,
+                    asteroide.y,
+                    asteroide.raio,
+                    al_map_rgb(110, 110, 130)
+                );
+
+                // DESENHAR O JOGADOR
                 int larguraFrame = al_get_bitmap_width(bitmap_Jogador) / totalFrames;
                 int alturaFrame = al_get_bitmap_height(bitmap_Jogador);
 
-                // Desenha o quadro atual da animacao centralizado na posicao da nave
-                al_draw_bitmap_region(
-                    bitmap_Jogador,
-                    frameAtual * larguraFrame, 0,   // Coordenada X, Y do frame atual na imagem
-                    larguraFrame, alturaFrame,       // Largura e altura de um frame individual
-                    ship_x - (larguraFrame / 2),
-                    ship_y - (alturaFrame / 2),
-                );
-                draw_text(font, white, ship_x, ship_y + 72, ALLEGRO_ALIGN_CENTRE, "NAVE");
+                if (game_over || invulnerabilidade == 0 ||
+                    (invulnerabilidade / 10) % 2 == 0)
+                {
+                    al_draw_bitmap_region(
+                        bitmap_Jogador,
+                        frameAtual * larguraFrame, 0,
+                        larguraFrame, alturaFrame,
+                        ship_x - (larguraFrame / 2),
+                        ship_y - (alturaFrame / 2),
+                        0
+                    );
+
+                    draw_text(font, white, ship_x, ship_y + 72,
+                        ALLEGRO_ALIGN_CENTRE, "NAVE");
+                }
 
                 // Inimigos e respostas
                 for (int i = 0; i < ENEMIES; ++i) {
