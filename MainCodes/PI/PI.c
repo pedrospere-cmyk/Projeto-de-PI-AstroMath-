@@ -31,6 +31,13 @@
 #define INVULNERABILITY_TIME 120
 #define MAX_ASTEROIDES 3
 #define MAX_PARTICULAS 150
+#define MAX_PROJETEIS 30
+#define VELOCIDADE_PROJETIL 15.0f
+#define COOLDOWN_TIRO 12
+#define CALOR_MAXIMO 100.0f
+#define CALOR_POR_TIRO 12.0f
+#define TAXA_RESFRIAMENTO 0.4f
+#define LIMITE_RESFRIAMENTO 30.0f
 #define MAX_NIVEL 5
 #define PONTOS_POR_NIVEL 500
 #define AUMENTO_VELOCIDADE 0.2f
@@ -64,6 +71,13 @@ typedef struct {
     float vida;
     bool ativa;
 } Particula;
+
+typedef struct {
+    float x;
+    float y;
+    float velocidade;
+    bool ativo;
+} Projetil;
 
 // Sorteia um numero inteiro dentro do intervalo informado.
 static int random_between(int low, int high) {
@@ -169,6 +183,71 @@ static void reset_particulas(Particula particulas[])
     for (int i = 0; i < MAX_PARTICULAS; i++)
     {
         particulas[i].ativa = false;
+    }
+}
+static void disparar_projetil(Projetil projeteis[],
+    float x, float y)
+{
+    for (int i = 0; i < MAX_PROJETEIS; i++)
+    {
+        if (!projeteis[i].ativo)
+        {
+            projeteis[i].x = x;
+            projeteis[i].y = y;
+            projeteis[i].velocidade = VELOCIDADE_PROJETIL;
+            projeteis[i].ativo = true;
+
+            break;
+        }
+    }
+}
+
+static void atualizar_projeteis(Projetil projeteis[])
+{
+    for (int i = 0; i < MAX_PROJETEIS; i++)
+    {
+        if (projeteis[i].ativo)
+        {
+            projeteis[i].x += projeteis[i].velocidade;
+
+            if (projeteis[i].x > LARGURA)
+            {
+                projeteis[i].ativo = false;
+            }
+        }
+    }
+}
+
+static void desenhar_projeteis(Projetil projeteis[])
+{
+    for (int i = 0; i < MAX_PROJETEIS; i++)
+    {
+        if (projeteis[i].ativo)
+        {
+            float x = projeteis[i].x;
+            float y = projeteis[i].y;
+
+            al_draw_filled_rounded_rectangle(
+                x - 20, y - 5,
+                x + 20, y + 5,
+                5, 5,
+                al_map_rgb(0, 100, 200)
+            );
+
+            al_draw_filled_rounded_rectangle(
+                x - 16, y - 2,
+                x + 16, y + 2,
+                2, 2,
+                al_map_rgb(150, 240, 255)
+            );
+        }
+    }
+}
+static void reset_projeteis(Projetil projeteis[])
+{
+    for (int i = 0; i < MAX_PROJETEIS; i++)
+    {
+        projeteis[i].ativo = false;
     }
 }
 
@@ -322,6 +401,10 @@ int main(void)
     Enemy enemies[ENEMIES];
     Shot shot = { 0 };
     Particula particulas[MAX_PARTICULAS] = { 0 };
+    Projetil projeteis[MAX_PROJETEIS] = { 0 };
+    int cooldown_tiro = 0;
+    float calor_arma = 0.0f;
+    bool superaquecida = false;
 
     Asteroid asteroides[MAX_ASTEROIDES] = {
     { 1300.0f, 650.0f, 32.0f, 3.0f },
@@ -553,6 +636,11 @@ int main(void)
                 // Reiniciar o asteroide
                 reset_asteroides(asteroides);
                 reset_particulas(particulas);
+                reset_projeteis(projeteis);
+
+                cooldown_tiro = 0;
+                calor_arma = 0.0f;
+                superaquecida = false;
 
                 shot.active = false;
                 scratch_length = 0;
@@ -604,7 +692,12 @@ int main(void)
 
                     // Reiniciar o asteroide
                     reset_asteroides(asteroides);
+                    reset_particulas(particulas);
+                    reset_projeteis(projeteis);
 
+                    cooldown_tiro = 0;
+                    calor_arma = 0.0f;
+                    superaquecida = false;
                     shot.active = false;
                     scratch_length = 0;
                     scratchpad[0] = '\0';
@@ -684,6 +777,7 @@ int main(void)
             if (telaAtual == JOGO) {
 
                 atualizar_particulas(particulas);
+                atualizar_projeteis(projeteis);
 
                 contadorAnimacaoAst++;
 
@@ -701,6 +795,10 @@ int main(void)
             }
 
             if (telaAtual == JOGO && !game_over) {
+                if (cooldown_tiro > 0)
+                {
+                    cooldown_tiro--;
+                }
 
                 // Calcular o nivel atual
                 nivel = 1 + score / PONTOS_POR_NIVEL;
@@ -759,12 +857,42 @@ int main(void)
                 if (ship_y > ALTURA - 150.0f)
                     ship_y = ALTURA - 150.0f;
 
-                // Limites horizontais provisórios
                 if (ship_x < 230.0f)
                     ship_x = 230.0f;
 
                 if (ship_x > 1300.0f)
                     ship_x = 1300.0f;
+
+                // Resfriamento da arma
+                if (calor_arma > 0.0f)
+                {
+                    calor_arma -= TAXA_RESFRIAMENTO;
+
+                    if (calor_arma < 0.0f)
+                        calor_arma = 0.0f;
+                }
+
+                // Desbloquear a arma
+                if (superaquecida && calor_arma <= LIMITE_RESFRIAMENTO)
+                {
+                    superaquecida = false;
+                }
+
+                // Disparar
+                if (keys[ALLEGRO_KEY_SPACE] && cooldown_tiro == 0 && !superaquecida)
+                {
+                    disparar_projetil(projeteis, ship_x + 50.0f, ship_y);;
+
+                    cooldown_tiro = COOLDOWN_TIRO;
+
+                    calor_arma += CALOR_POR_TIRO;
+
+                    if (calor_arma >= CALOR_MAXIMO)
+                    {
+                        calor_arma = CALOR_MAXIMO;
+                        superaquecida = true;
+                    }
+                }
 
                 // Movimentacao do asteroide
 				for (int i = 0; i < MAX_ASTEROIDES; ++i)
@@ -778,6 +906,35 @@ int main(void)
 					}
 				}
                 // Colisao com todos os asteroides
+
+                for (int i = 0; i < MAX_PROJETEIS; i++)
+                {
+                    if (projeteis[i].ativo)
+                    {
+                        for (int j = 0; j < MAX_ASTEROIDES; j++)
+                        {
+                            float dx = projeteis[i].x - asteroides[j].x;
+                            float dy = projeteis[i].y - asteroides[j].y;
+
+                            float distancia = sqrtf(dx * dx + dy * dy);
+
+                            if (distancia <= asteroides[j].raio)
+                            {
+                                projeteis[i].ativo = false;
+
+                                criar_explosao(particulas,
+                                    asteroides[j].x,
+                                    asteroides[j].y);
+
+                                asteroides[j].x = LARGURA + asteroides[j].raio;
+                                asteroides[j].y = random_between(420, 850);
+
+                                break;
+                            }
+                        }
+                    }
+                }
+
                 for (int i = 0; i < MAX_ASTEROIDES; i++)
                 {
                     float distanciaX = asteroides[i].x - ship_x;
@@ -917,6 +1074,46 @@ int main(void)
                 draw_textf(font, cyan, LARGURA - 55, 100,
                     ALLEGRO_ALIGN_RIGHT, "NIVEL: %d", nivel);
 
+                float largura_barra = 300.0f;
+
+                float proporcao_calor = calor_arma / CALOR_MAXIMO;
+
+                ALLEGRO_COLOR cor_calor;
+
+                if (superaquecida || calor_arma >= 90.0f)
+                    cor_calor = al_map_rgb(255, 60, 60);
+                else if (calor_arma >= 60.0f)
+                    cor_calor = al_map_rgb(255, 180, 30);
+                else
+                    cor_calor = al_map_rgb(50, 220, 120);
+
+                draw_textf(font, cor_calor, 55, 105, 0,
+                    "CALOR: %d%%", (int)calor_arma);
+
+                al_draw_filled_rectangle(
+                    55, 150,
+                    55 + largura_barra, 168,
+                    al_map_rgb(35, 45, 60)
+                );
+
+                al_draw_filled_rectangle(
+                    55, 150,
+                    55 + largura_barra * proporcao_calor, 168,
+                    cor_calor
+                );
+
+                al_draw_rectangle(
+                    55, 150,
+                    55 + largura_barra, 168,
+                    white, 2.0f
+                );
+
+                if (superaquecida)
+                {
+                    draw_text(font, cor_calor, 375, 105, 0,
+                        "ARMA SUPERAQUECIDA!");
+                }
+
                 // Area de rascunho
                 al_draw_rounded_rectangle(560, 270, 1360, 360, 18, 18, cyan, 3);
                 char scratch_text[64];
@@ -1007,6 +1204,7 @@ int main(void)
                 }
 
                 // Desenhar efeitos de explosao
+                desenhar_projeteis(projeteis);
                 desenhar_particulas(particulas);
 
                 // Game Over
