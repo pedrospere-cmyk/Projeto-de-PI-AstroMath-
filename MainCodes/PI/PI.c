@@ -29,6 +29,7 @@
 #define ALIGNMENT_BONUS 50
 #define SHIP_RADIUS 50.0f
 #define INVULNERABILITY_TIME 120
+#define MAX_ASTEROIDES 3
 
 typedef struct {
     int answer;
@@ -53,6 +54,16 @@ typedef struct {
 // Sorteia um numero inteiro dentro do intervalo informado.
 static int random_between(int low, int high) {
     return low + rand() % (high - low + 1);
+}
+
+// Reiniciar todos os asteroides
+static void reset_asteroides(Asteroid asteroides[])
+{
+    for (int i = 0; i < MAX_ASTEROIDES; i++)
+    {
+        asteroides[i].x = 1300.0f + i * 450.0f;
+        asteroides[i].y = random_between(420, 850);
+    }
 }
 
 // Calcula a posicao vertical de cada faixa de inimigo.
@@ -199,12 +210,13 @@ int main(void)
     // Variaveis do Jogo (Fase)
     Enemy enemies[ENEMIES];
     Shot shot = { 0 };
-    Asteroid asteroide = {
-    1300.0f,
-    650.0f,
-    32.0f,
-    3.0f
+
+    Asteroid asteroides[MAX_ASTEROIDES] = {
+    { 1300.0f, 650.0f, 32.0f, 3.0f },
+    { 1750.0f, 450.0f, 25.0f, 4.0f },
+    { 2200.0f, 800.0f, 40.0f, 2.0f }
     };
+
     bool keys[ALLEGRO_KEY_MAX] = { false };
     char question[128];
     char scratchpad[16] = "";
@@ -390,8 +402,7 @@ int main(void)
                 ship_y = ALTURA / 2.0f;
 
                 // Reiniciar o asteroide
-                asteroide.x = 1300.0f;
-                asteroide.y = 650.0f;
+                reset_asteroides(asteroides);
 
                 shot.active = false;
                 scratch_length = 0;
@@ -440,8 +451,8 @@ int main(void)
                     ship_y = ALTURA / 2.0f;
 
                     // Reiniciar o asteroide
-                    asteroide.x = 1300.0f;
-                    asteroide.y = 650.0f;
+                    asteroides[0].x = 1300.0f;
+                    asteroides[0].y = 650.0f;
 
                     shot.active = false;
                     scratch_length = 0;
@@ -580,50 +591,61 @@ int main(void)
                     ship_x = 1300.0f;
 
                 // Movimentacao do asteroide
-                asteroide.x -= asteroide.velocidade;
+				for (int i = 0; i < MAX_ASTEROIDES; ++i)
+				{
+					asteroides[i].x -= asteroides[i].velocidade;
 
-                // Reposicionar quando sair da tela
-                if (asteroide.x + asteroide.raio < 0)
+					if (asteroides[i].x + asteroides[i].raio < 0)
+					{
+						asteroides[i].x = LARGURA + asteroides[i].raio;
+						asteroides[i].y = random_between(420, 850);
+					}
+				}
+                // Colisao com todos os asteroides
+                for (int i = 0; i < MAX_ASTEROIDES; i++)
                 {
-                    asteroide.x = LARGURA + asteroide.raio;
-                    asteroide.y = random_between(420, 850);
-                }
+                    float distanciaX = asteroides[i].x - ship_x;
+                    float distanciaY = asteroides[i].y - ship_y;
 
-                // Colisao entre a nave e o asteroide
-                float distanciaX = asteroide.x - ship_x;
-                float distanciaY = asteroide.y - ship_y;
+                    float distancia = sqrtf(
+                        distanciaX * distanciaX +
+                        distanciaY * distanciaY
+                    );
 
-                float distancia = sqrtf(
-                    distanciaX * distanciaX +
-                    distanciaY * distanciaY
-                );
-
-                if (invulnerabilidade == 0 && distancia <= SHIP_RADIUS + asteroide.raio)
-                {
-                    lives--;
-                    invulnerabilidade = INVULNERABILITY_TIME;
-
-                    printf("COLISAO! Vidas restantes: %d\n", lives);
-
-                    asteroide.x = LARGURA + asteroide.raio;
-                    asteroide.y = random_between(420, 850);
-
-                    if (lives <= 0)
+                    if (invulnerabilidade == 0 &&
+                        distancia <= SHIP_RADIUS + asteroides[i].raio)
                     {
-                        game_over = true;
-                        shot.active = false;
+                        lives--;
+                        invulnerabilidade = INVULNERABILITY_TIME;
+
+                        printf("COLISAO! Asteroide: %d | Vidas: %d\n",
+                            i, lives);
+
+                        asteroides[i].x = LARGURA + asteroides[i].raio;
+                        asteroides[i].y = random_between(420, 850);
+
+                        if (lives <= 0)
+                        {
+                            game_over = true;
+                            shot.active = false;
+                        }
+
+                        break;
                     }
                 }
-
+                // Atualizacao dos disparos
                 if (shot.active) {
                     shot.x += shot.vx;
                     shot.y += shot.vy;
+
                     float target_y = lane_y(shot.target);
                     float dx = shot.x - ENEMY_X;
                     float dy = shot.y - target_y;
+
                     if (dx * dx + dy * dy <= 34.0f * 34.0f) {
                         int choice = shot.target;
                         shot.active = false;
+
                         if (choice == correct) {
                             score += 100 + shot.bonus;
                             scratch_length = 0;
@@ -632,15 +654,19 @@ int main(void)
                         }
                         else {
                             --lives;
-                            if (lives <= 0) game_over = true;
+                            if (lives <= 0)
+                                game_over = true;
                         }
                     }
-                    else if (shot.x > LARGURA || shot.y < 0 || shot.y > ALTURA) {
+                    else if (shot.x > LARGURA ||
+                        shot.y < 0 ||
+                        shot.y > ALTURA) {
                         shot.active = false;
                     }
                 }
             }
         }
+
 
         // =================================
         // RENDERIZACAO
@@ -722,12 +748,14 @@ int main(void)
                 draw_text(font, white, LARGURA / 2, 295, ALLEGRO_ALIGN_CENTRE, scratch_text);
 
                 // Desenhar asteroide
-                al_draw_filled_circle(
-                    asteroide.x,
-                    asteroide.y,
-                    asteroide.raio,
-                    al_map_rgb(110, 110, 130)
-                );
+                for(int i = 0; i < MAX_ASTEROIDES; ++i) {
+                    al_draw_filled_circle(
+                        asteroides[i].x,
+                        asteroides[i].y,
+                        asteroides[i].raio,
+                        al_map_rgb(110, 110, 130)
+                    );
+                }
 
                 // DESENHAR O JOGADOR
                 int larguraFrame = al_get_bitmap_width(bitmap_Jogador) / totalFrames;
