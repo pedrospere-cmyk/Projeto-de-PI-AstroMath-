@@ -268,6 +268,24 @@ int main(void)
 
     al_set_window_title(janela, "ASTROMATH");
 
+    al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP);
+
+al_convert_bitmap(bitmap_Tela1);
+
+if (bitmap_Fase)
+    al_convert_bitmap(bitmap_Fase);
+
+if (bitmap_Jogador)
+    al_convert_bitmap(bitmap_Jogador);
+
+    printf("Menu na RAM: %d\n",
+        (al_get_bitmap_flags(bitmap_Tela1)
+            & ALLEGRO_MEMORY_BITMAP) != 0);
+
+    printf("Nave na RAM: %d\n",
+        (al_get_bitmap_flags(bitmap_Jogador)
+            & ALLEGRO_MEMORY_BITMAP) != 0);
+
     // =================================
     // FILA DE EVENTOS E TIMER
     // =================================
@@ -301,6 +319,8 @@ int main(void)
     // =================================
     // LOOP PRINCIPAL
     // =================================
+    int frames = 0;
+    double tempoAnterior = al_get_time();
 
     while (executando)
     {
@@ -494,7 +514,7 @@ int main(void)
             // =================================
             // MENU PRINCIPAL
             // =================================
-
+            
             if (telaAtual == MENU)
             {
                 al_draw_scaled_bitmap(
@@ -622,12 +642,26 @@ int main(void)
             }
 
             al_flip_display();
+
+            // CONTADOR DE FPS
+            frames++;
+
+            double tempoAtual = al_get_time();
+
+            if (tempoAtual - tempoAnterior >= 1.0)
+            {
+                printf("FPS: %.1f\n",
+                    frames / (tempoAtual - tempoAnterior));
+
+                frames = 0;
+                tempoAnterior = tempoAtual;
+            }
         }
     }
 
-    // =================================
+    // ============================
     // LIBERAR MEMORIA
-    // =================================
+    // ============================
 
     al_destroy_bitmap(bitmap_Tela1);
     if (bitmap_Fase) al_destroy_bitmap(bitmap_Fase);
