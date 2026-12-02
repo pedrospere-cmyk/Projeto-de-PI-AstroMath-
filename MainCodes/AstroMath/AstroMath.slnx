@@ -3,5 +3,5 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="AstroMath.vcxproj" />
+  <Project Path="AstroMath.vcxproj" Id="3c65ed7c-49d1-4da1-9fdb-0c8cb0a100aa" />
 </Solution>
