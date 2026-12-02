@@ -19,13 +19,13 @@
 #define CONFIGURACOES 2
 #define RANKING 3
 
-#define ENEMIES 4
 #define SHIP_NOSE_X 230.0f
 #define SHIP_RADIUS 50.0f
 #define INVULNERABILITY_TIME 120
 #define MAX_ASTEROIDES 3
 #define MAX_PARTICULAS 150
 #define MAX_ESTRELAS 200
+#define FRAMES_SPRITE 4
 #define MAX_PROJETEIS 15
 #define MAX_INIMIGOS 4
 #define MAX_PROJETEIS_INIMIGOS 40
@@ -41,13 +41,12 @@
 #define TAXA_RESFRIAMENTO 0.4f
 #define LIMITE_RESFRIAMENTO 30.0f
 #define MAX_NIVEL 5
+#define MAX_FASES 5
+#define ACERTOS_POR_FASE 5
+#define TEMPO_TRANSICAO 180
 #define PONTOS_POR_NIVEL 500
 #define PENALIDADE_ERRO 25
 #define AUMENTO_VELOCIDADE 0.2f
-
-typedef struct {
-    int answer;
-} Enemy;
 
 // Estrutura do asteroide
 typedef struct {
@@ -78,7 +77,6 @@ typedef struct {
 typedef struct {
     float x;
     float y;
-    float velocidade;
     bool ativo;
 } Projetil;
 
@@ -158,30 +156,82 @@ static void atualizar_estrelas(
     }
 }
 
-static void desenhar_estrelas(Estrela estrelas[])
+static void desenhar_estrelas(
+    Estrela estrelas[],
+    int fase_atual)
 {
-    // Fundo completamente preto
+    // Paleta de cores das cinco fases
+    static const unsigned char cores[5][3][3] = {
+        // Fase 1 - Orbita terrestre
+        {
+            { 100, 110, 130 },
+            { 170, 190, 220 },
+            { 240, 245, 255 }
+        },
+
+        // Fase 2 - Cinturao de asteroides
+        {
+            { 130, 90, 50 },
+            { 220, 160, 80 },
+            { 255, 225, 160 }
+        },
+
+        // Fase 3 - Nebulosa
+        {
+            { 100, 60, 150 },
+            { 180, 100, 230 },
+            { 255, 190, 255 }
+        },
+
+        // Fase 4 - Galaxia desconhecida
+        {
+            { 40, 100, 150 },
+            { 70, 190, 230 },
+            { 160, 255, 255 }
+        },
+
+        // Fase 5 - Buraco negro
+        {
+            { 130, 30, 40 },
+            { 230, 70, 50 },
+            { 255, 210, 130 }
+        }
+    };
+
+    // Evitar acesso fora dos limites do vetor
+    if (fase_atual < 1 || fase_atual > MAX_FASES)
+    {
+        fase_atual = 1;
+    }
+
+    int indice = fase_atual - 1;
+
+    ALLEGRO_COLOR paleta[3];
+
+    // Preparar as tres cores da fase
+    for (int i = 0; i < 3; i++)
+    {
+        paleta[i] = al_map_rgb(
+            cores[indice][i][0],
+            cores[indice][i][1],
+            cores[indice][i][2]
+        );
+    }
+
+    // Fundo preto
     al_clear_to_color(al_map_rgb(0, 0, 0));
 
+    // Desenhar todas as estrelas
     for (int i = 0; i < MAX_ESTRELAS; i++)
     {
-        ALLEGRO_COLOR cor;
-
-        if (estrelas[i].tamanho == 1.0f)
-            cor = al_map_rgb(100, 110, 130);
-
-        else if (estrelas[i].tamanho == 1.5f)
-            cor = al_map_rgb(170, 190, 220);
-
-        else
-            cor = al_map_rgb(240, 245, 255);
+        int camada = i % 3;
 
         al_draw_line(
             estrelas[i].x,
             estrelas[i].y,
             estrelas[i].x + estrelas[i].comprimento,
             estrelas[i].y,
-            cor,
+            paleta[camada],
             estrelas[i].tamanho
         );
     }
@@ -197,7 +247,7 @@ static void reset_asteroides(Asteroid asteroides[])
     }
 }
 
-// Calcula a posicao vertical de cada faixa de inimigo.
+// Cria particulas de explosao.
 static void criar_explosao(Particula particulas[],
     float x, float y)
 {
@@ -297,7 +347,6 @@ static void disparar_projetil(Projetil projeteis[],
         {
             projeteis[i].x = x;
             projeteis[i].y = y;
-            projeteis[i].velocidade = VELOCIDADE_PROJETIL;
             projeteis[i].ativo = true;
 
             break;
@@ -311,7 +360,7 @@ static void atualizar_projeteis(Projetil projeteis[])
     {
         if (projeteis[i].ativo)
         {
-            projeteis[i].x += projeteis[i].velocidade;
+            projeteis[i].x += VELOCIDADE_PROJETIL;
 
             if (projeteis[i].x > LARGURA)
             {
@@ -403,7 +452,7 @@ static void atualizar_inimigos(Inimigo inimigos[], float multiplicador_velocidad
 
 static void desenhar_inimigos(Inimigo inimigos[],
     ALLEGRO_BITMAP* bitmap_Inimigo,
-    int frameAtualIni, int totalFramesIni,
+    int frameAtualIni,
     ALLEGRO_FONT* font)
 {
     for (int i = 0; i < MAX_INIMIGOS; i++)
@@ -462,14 +511,14 @@ static void desenhar_inimigos(Inimigo inimigos[],
             if (bitmap_Inimigo)
             {
                 int larguraFrame =
-                    al_get_bitmap_width(bitmap_Inimigo) / totalFramesIni;
+                    al_get_bitmap_width(bitmap_Inimigo) / FRAMES_SPRITE;
 
                 int alturaFrame =
                     al_get_bitmap_height(bitmap_Inimigo);
 
                 float escala = 130.0f / larguraFrame;
 
-                int frameIndividual = (frameAtualIni + i) % totalFramesIni;
+                int frameIndividual = (frameAtualIni + i) % FRAMES_SPRITE;
 
                 al_draw_tinted_scaled_rotated_bitmap_region(bitmap_Inimigo,
                     frameIndividual * larguraFrame, 0,
@@ -604,123 +653,176 @@ static void reset_inimigos(Inimigo inimigos[])
     }
 }
 
-// Desenha texto e texto formatado com um valor numerico.
-static void draw_text(ALLEGRO_FONT* font, ALLEGRO_COLOR color,
-    float x, float y, int flags, const char* text) {
-    al_draw_text(font, color, x, y, flags, text);
-}
+// ============================
+// CAMPANHA E QUESTOES
+// ============================
 
-static void draw_textf(ALLEGRO_FONT* font, ALLEGRO_COLOR color,
-    float x, float y, int flags, const char* format, int value) {
-    char text[128];
-    snprintf(text, sizeof(text), format, value);
-    draw_text(font, color, x, y, flags, text);
-}
-
-// Sorteia uma conta e retorna o resultado correto.
-static int question_result(char question[128]) {
-    int result;
-    switch (random_between(0, 3)) {
-    case 0: { // Equacao do primeiro grau: ax + b = c
-        int coefficient = random_between(2, 9);
-        int x = random_between(-5, 12);
-        int constant = random_between(-12, 18);
-        int right_side = coefficient * x + constant;
-        snprintf(question, 128, "Resolva: %dx %+d = %d (x = ?)", coefficient, constant, right_side);
-        result = x;
-        break;
-    }
-    case 1: { // Equacao do segundo grau com duas raizes inteiras; pede a maior.
-        int root1 = random_between(-5, 8);
-        int root2 = random_between(-5, 8);
-        while (root2 == root1) root2 = random_between(-5, 8);
-        int sum = root1 + root2;
-        int product = root1 * root2;
-        snprintf(question, 128, "Resolva: x^2 %+d x %+d = 0 (maior raiz)", -sum, product);
-        result = root1 > root2 ? root1 : root2;
-        break;
-    }
-    case 2: { // Potencia e raiz quadrada exata.
-        int root = random_between(2, 15);
-        snprintf(question, 128, "Se x^2 = %d e x > 0, quanto vale x?", root * root);
-        result = root;
-        break;
-    }
-    default: { // Porcentagem com resultado inteiro.
-        int percentages[] = { 10, 20, 25, 50 };
-        int percent = percentages[random_between(0, 3)];
-        int base;
-        if (percent == 10) base = random_between(4, 20) * 10;
-        else if (percent == 20) base = random_between(4, 20) * 5;
-        else if (percent == 25) base = random_between(4, 20) * 4;
-        else base = random_between(4, 20) * 2;
-        snprintf(question, 128, "Quanto e %d%% de %d?", percent, base);
-        result = percent * base / 100;
-        break;
-    }
-    }
-    return result;
-}
-
-// Sorteia qual inimigo tem a resposta certa e preenche as outras alternativas.
-static void new_question(char question[128], int* correct, Enemy enemies[ENEMIES]) {
-    int result = question_result(question);
-    *correct = random_between(0, ENEMIES - 1);
-    for (int i = 0; i < ENEMIES; ++i) {
-        if (i == *correct) {
-            enemies[i].answer = result;
-        }
-        else {
-            int candidate;
-            bool duplicate;
-            do {
-                int offset = random_between(1, 12);
-                candidate = result + (rand() % 2 ? offset : -offset);
-                duplicate = candidate == result;
-                for (int j = 0; j < i; ++j) {
-                    if (enemies[j].answer == candidate) duplicate = true;
-                }
-            } while (duplicate);
-            enemies[i].answer = candidate;
-        }
-    }
-}
-
-static void distribuir_respostas(
-    Inimigo inimigos[],
-    const Enemy enemies[],
-    int correct)
+static int quantidade_asteroides(int fase)
 {
+    switch (fase)
+    {
+    case 1: return 1;
+    case 2: return 3;
+    case 3: return 2;
+    case 4: return 3;
+    case 5: return 3;
+
+    default: return 1;
+    }
+}
+
+static const char* nome_fase(int fase)
+{
+    switch (fase)
+    {
+    case 1: return "ORBITA TERRESTRE";
+    case 2: return "CINTURAO DE ASTEROIDES";
+    case 3: return "NEBULOSA";
+    case 4: return "GALAXIA DESCONHECIDA";
+    case 5: return "BURACO NEGRO";
+    default: return "";
+    }
+}
+
+// Cada fase sorteia apenas questoes do seu conteudo.
+static int question_result(char question[128], int fase)
+{
+    switch (fase)
+    {
+    case 1: {
+        int a = random_between(2, 20);
+        int b = random_between(2, 12);
+
+        switch (random_between(0, 3))
+        {
+        case 0:
+            snprintf(question, 128, "Calcule: %d + %d", a, b);
+            return a + b;
+        case 1:
+            snprintf(question, 128, "Calcule: %d - %d", a, b);
+            return a - b;
+        case 2:
+            snprintf(question, 128, "Calcule: %d * %d", a, b);
+            return a * b;
+        default:
+            // Divisao com resultado inteiro.
+            snprintf(question, 128, "Calcule: %d / %d", a * b, b);
+            return a;
+        }
+    }
+    case 2: {
+        int a = random_between(2, 9);
+        int x = random_between(-5, 12);
+        int b = random_between(-12, 18);
+        snprintf(question, 128, "Resolva: %dx %+d = %d (x = ?)",
+            a, b, a * x + b);
+        return x;
+    }
+    case 3: {
+        const int porcentagens[] = { 10, 20, 25, 50 };
+        int p = porcentagens[random_between(0, 3)];
+        int base = random_between(4, 20) * (100 / p);
+        snprintf(question, 128, "Quanto e %d%% de %d?", p, base);
+        return p * base / 100;
+    }
+    case 4: {
+        if (random_between(0, 1) == 0)
+        {
+            int raiz = random_between(2, 15);
+            snprintf(question, 128,
+                "Se x^2 = %d e x > 0, quanto vale x?", raiz * raiz);
+            return raiz;
+        }
+        int base = random_between(2, 9);
+        int expoente = random_between(2, 3);
+        snprintf(question, 128, "Calcule: %d^%d", base, expoente);
+        return expoente == 2 ? base * base : base * base * base;
+    }
+    case 5:
+    default: {
+        int r1 = random_between(-5, 8);
+        int r2;
+        do {
+            r2 = random_between(-5, 8);
+        } while (r2 == r1);
+
+        snprintf(question, 128,
+            "Resolva: x^2 %+d x %+d = 0 (maior raiz)",
+            -(r1 + r2), r1 * r2);
+        return r1 > r2 ? r1 : r2;
+    }
+    }
+}
+
+// As alternativas ficam diretamente nas naves; nao existe vetor duplicado.
+static void new_question(char question[128], int fase, Inimigo inimigos[])
+{
+    int resultado = question_result(question, fase);
+    int correta = random_between(0, MAX_INIMIGOS - 1);
+
     for (int i = 0; i < MAX_INIMIGOS; i++)
     {
-        inimigos[i].resposta = enemies[i].answer;
+        inimigos[i].resposta_correta = (i == correta);
 
-        inimigos[i].resposta_correta = (i == correct);
+        if (i == correta)
+        {
+            inimigos[i].resposta = resultado;
+            continue;
+        }
+
+        int candidato;
+        bool repetido;
+        do {
+            int offset = random_between(1, 12);
+            candidato = resultado + (rand() % 2 ? offset : -offset);
+            repetido = (candidato == resultado);
+            for (int j = 0; j < i; j++)
+            {
+                if (inimigos[j].resposta == candidato)
+                    repetido = true;
+            }
+        } while (repetido);
+
+        inimigos[i].resposta = candidato;
     }
 }
 
-static const char* obter_dica(const char* question)
+// Retorna true somente quando a ultima fase foi concluida.
+static bool registrar_acerto(int* fase, int* acertos)
 {
-    // Equacao do segundo grau
-    if (strstr(question, "maior raiz") != NULL)
-    {
-        return "Calcule o delta e utilize Bhaskara.";
-    }
+    if (*acertos < ACERTOS_POR_FASE)
+        (*acertos)++;
 
-    // Raiz quadrada
-    if (strstr(question, "x^2") != NULL)
-    {
-        return "Calcule a raiz quadrada positiva.";
-    }
+    if (*acertos < ACERTOS_POR_FASE)
+        return false;
 
-    // Porcentagem
-    if (strstr(question, "%") != NULL)
+    if (*fase >= MAX_FASES)
+        return true;
+
+    (*fase)++;
+    *acertos = 0;
+    return false;
+}
+
+static const char* obter_dica(const char* question, int fase)
+{
+    switch (fase)
     {
+    case 1:
+        return "Observe a operacao e calcule os dois valores.";
+    case 2:
+        return "Isole o termo com x e divida pelo coeficiente.";
+    case 3:
         return "Multiplique pela porcentagem e divida por 100.";
+    case 4:
+        if (strstr(question, "x^2") != NULL)
+            return "Calcule a raiz quadrada positiva.";
+        return "Multiplique a base por ela mesma, conforme o expoente.";
+    case 5:
+        return "Calcule o delta, use Bhaskara e escolha a maior raiz.";
+    default:
+        return "";
     }
-
-    // Equacao do primeiro grau
-    return "Isole o termo com x e divida pelo coeficiente.";
 }
 
 static void desenhar_computador_bordo(
@@ -731,7 +833,8 @@ static void desenhar_computador_bordo(
     int score,
     int nivel,
     float calor_arma,
-    bool mostrar_dica)
+    bool mostrar_dica,
+    int fase_atual)
 {
     ALLEGRO_COLOR cyan = al_map_rgb(70, 220, 255);
     ALLEGRO_COLOR white = al_map_rgb(240, 245, 255);
@@ -828,7 +931,7 @@ static void desenhar_computador_bordo(
             LARGURA / 2,
             555,
             ALLEGRO_ALIGN_CENTRE,
-            obter_dica(question)
+            obter_dica(question, fase_atual)
         );
     }
 
@@ -994,21 +1097,17 @@ int main(void)
     // Variaveis da Animacao do Jogador
     int frameAtual = 0;
     int contadorAnimacao = 0;
-    int totalFrames = 4; // A imagem possui 4 quadros na horizontal
 
     // Variaveis da animacao dos asteroides
     int frameAtualAst = 0;
     int contadorAnimacaoAst = 0;
-    int totalFramesAst = 4;
 
     // Variaveis da animacao dos inimigos 
 
     int frameAtualIni = 0;
     int contadorAnimacaoIni = 0;
-    int totalFramesIni = 4;
 
     // Variaveis do Jogo (Fase)
-    Enemy enemies[ENEMIES];
     Particula particulas[MAX_PARTICULAS] = { 0 };
     Estrela estrelas[MAX_ESTRELAS] = { 0 };
     Projetil projeteis[MAX_PROJETEIS] = { 0 };
@@ -1033,17 +1132,22 @@ int main(void)
     char question[128];
     char scratchpad[64] = "";
     int scratch_length = 0;
-    int correct = 0, score = 0, lives = 3;
+    int score = 0, lives = 3;
 
     float ship_x = SHIP_NOSE_X;
     float ship_y = ALTURA / 2.0f;
 
-    score = 0;
-    lives = 3;
-
     bool game_over = false;
     int invulnerabilidade = 0;
     int nivel = 1;
+
+    // Sistema de campanha
+    int fase_atual = 1;
+    int acertos_fase = 0;
+    bool campanha_concluida = false;
+    int transicao_timer = 0;
+    bool avancou_fase = false;
+
     float multiplicador_velocidade = 1.0f;
 
     // =================================
@@ -1074,8 +1178,11 @@ int main(void)
         return -1;
     }
 
-    al_install_mouse();
-    al_install_keyboard();
+    if (!al_install_mouse() || !al_install_keyboard())
+    {
+        printf("Erro ao inicializar mouse ou teclado!\n");
+        return -1;
+    }
 
     srand((unsigned int)time(NULL));
     inicializar_estrelas(estrelas);
@@ -1147,8 +1254,6 @@ int main(void)
     al_register_event_source(fila, al_get_keyboard_event_source());
     al_register_event_source(fila, al_get_timer_event_source(timer));
 
-    new_question(question, &correct, enemies);
-    distribuir_respostas(inimigos, enemies, correct);
     al_start_timer(timer);
 
     // =================================
@@ -1159,6 +1264,7 @@ int main(void)
 
     while (executando)
     {
+        bool reiniciar_partida = false;
         ALLEGRO_EVENT evento;
         al_wait_for_event(fila, &evento);
 
@@ -1201,39 +1307,7 @@ int main(void)
                 liberar_bitmap(&bitmap_Tela1);
                 telaAtual = JOGO;
                 redesenhar = true;
-                memset(keys, 0, sizeof(keys));
-
-                score = 0;
-                lives = 3;
-                game_over = false;
-                invulnerabilidade = 0;
-                nivel = 1;
-                multiplicador_velocidade = 1.0f;
-
-                // Reiniciar a nave
-                ship_x = SHIP_NOSE_X;
-                ship_y = ALTURA / 2.0f;
-
-                // Reiniciar o asteroide
-                reset_asteroides(asteroides);
-                reset_particulas(particulas);
-                reset_projeteis(projeteis);
-                reset_inimigos(inimigos);
-                reset_projeteis_inimigos(projeteisInimigos);
-
-                feedback_timer = 0;
-                feedback_correto = false;
-                computador_aberto = false;
-                mostrar_dica = false;
-                contador_spawn = 0;
-                cooldown_tiro = 0;
-                calor_arma = 0.0f;
-                superaquecida = false;
-
-                scratch_length = 0;
-                scratchpad[0] = '\0';
-                new_question(question, &correct, enemies);
-                distribuir_respostas(inimigos, enemies, correct);
+                reiniciar_partida = true;
             }
             else if (mouseX >= 600 && mouseX <= 1320 && mouseY >= 600 && mouseY <= 710)
             {
@@ -1261,66 +1335,31 @@ int main(void)
         if (telaAtual == JOGO) {
             if (evento.type == ALLEGRO_EVENT_KEY_DOWN) {
                 int key = evento.keyboard.keycode;
-                keys[key] = true;
+                // Nao acumular comandos de combate durante a transicao.
+                if (transicao_timer == 0)
+                    keys[key] = true;
 
                 // Abrir ou fechar o computador de bordo
-                if (key == ALLEGRO_KEY_TAB && !game_over)
+                if (key == ALLEGRO_KEY_TAB && !game_over && !campanha_concluida && transicao_timer == 0)
                 {
                     computador_aberto = !computador_aberto;
                     mostrar_dica = false;
                     memset(keys, 0, sizeof(keys));
                     redesenhar = true;
 
-                    printf("Computador de bordo: %s\n",
-                        computador_aberto ? "ABERTO" : "FECHADO");
                 }
 
                 // Mostrar ou ocultar dica matematica
                 if (key == ALLEGRO_KEY_H &&
-                    computador_aberto && !game_over)
+                    computador_aberto && !game_over && !campanha_concluida)
                 {
                     mostrar_dica = !mostrar_dica;
 
                     redesenhar = true;
                 }
 
-                if (game_over && key == ALLEGRO_KEY_R) {
-
-                    memset(keys, 0, sizeof(keys));
-
-                    score = 0;
-                    lives = 3;
-                    game_over = false;
-                    invulnerabilidade = 0;
-                    nivel = 1;
-                    multiplicador_velocidade = 1.0f;
-
-                    // Reiniciar a nave
-                    ship_x = SHIP_NOSE_X;
-                    ship_y = ALTURA / 2.0f;
-
-                    // Reiniciar o asteroide
-                    reset_asteroides(asteroides);
-                    reset_particulas(particulas);
-                    reset_projeteis(projeteis);
-                    reset_inimigos(inimigos);
-                    reset_projeteis_inimigos(projeteisInimigos);
-
-                    feedback_timer = 0;
-                    feedback_correto = false;
-                    computador_aberto = false;
-                    mostrar_dica = false;
-                    contador_spawn = 0;
-                    cooldown_tiro = 0;
-                    calor_arma = 0.0f;
-                    superaquecida = false;
-                    scratch_length = 0;
-                    scratchpad[0] = '\0';
-
-                    new_question(question, &correct, enemies);
-                    distribuir_respostas(inimigos, enemies, correct);
-                    redesenhar = true;
-                }
+                if ((game_over || campanha_concluida) && key == ALLEGRO_KEY_R)
+                    reiniciar_partida = true;
             }
 
             if (evento.type == ALLEGRO_EVENT_KEY_UP) {
@@ -1328,7 +1367,7 @@ int main(void)
             }
 
             if (evento.type == ALLEGRO_EVENT_KEY_CHAR &&
-                !game_over && computador_aberto)
+                !game_over && !campanha_concluida && computador_aberto)
             {
                 int key = evento.keyboard.keycode;
                 int character = evento.keyboard.unichar;
@@ -1354,7 +1393,7 @@ int main(void)
                 else if (
                     character > 0 &&
                     character < 128 &&
-                    strchr("0123456789+-*/=xX().,^ ", character)
+                    strchr("0123456789+-*/%=xX().,^ ", character)
                     != NULL &&
                     scratch_length < (int)sizeof(scratchpad) - 1)
                 {
@@ -1406,25 +1445,76 @@ int main(void)
             }
         }
 
+        // Reinicializacao compartilhada pelo botao Jogar e pela tecla R.
+        if (reiniciar_partida)
+        {
+            memset(keys, 0, sizeof(keys));
+
+            score = 0;
+            lives = 3;
+            game_over = false;
+            campanha_concluida = false;
+            avancou_fase = false;
+            transicao_timer = 0;
+            invulnerabilidade = 0;
+            nivel = 1;
+            fase_atual = 1;
+            acertos_fase = 0;
+            multiplicador_velocidade = 1.0f;
+
+            // Reiniciar a nave
+            ship_x = SHIP_NOSE_X;
+            ship_y = ALTURA / 2.0f;
+
+            // Reiniciar o asteroide
+            reset_asteroides(asteroides);
+            reset_particulas(particulas);
+            reset_projeteis(projeteis);
+            reset_inimigos(inimigos);
+            reset_projeteis_inimigos(projeteisInimigos);
+
+            feedback_timer = 0;
+            feedback_correto = false;
+            computador_aberto = false;
+            mostrar_dica = false;
+            contador_spawn = 0;
+            cooldown_tiro = 0;
+            calor_arma = 0.0f;
+            superaquecida = false;
+
+            scratch_length = 0;
+            scratchpad[0] = '\0';
+            new_question(question, fase_atual, inimigos);
+            redesenhar = true;
+        }
+
         // Atualizacao do timer
         if (evento.type == ALLEGRO_EVENT_TIMER)
         {
             redesenhar = true;
 
+            if (telaAtual == JOGO && transicao_timer > 0)
+            {
+                transicao_timer--;
+            }
+
             // Atualizar animacao da nave (idle) a cada 8 ticks
 
-            if (telaAtual == JOGO && !computador_aberto) {
+            if (telaAtual == JOGO && !computador_aberto && !campanha_concluida) {
 
                 atualizar_particulas(particulas);
                 atualizar_estrelas(estrelas, multiplicador_velocidade);
-                atualizar_projeteis(projeteis);
-                atualizar_projeteis_inimigos(projeteisInimigos);
+                if (transicao_timer == 0)
+                {
+                    atualizar_projeteis(projeteis);
+                    atualizar_projeteis_inimigos(projeteisInimigos);
+                }
 
                 contadorAnimacaoIni++;
 
                 if (contadorAnimacaoIni >= 6)
                 {
-                    frameAtualIni = (frameAtualIni + 1) % totalFramesIni;
+                    frameAtualIni = (frameAtualIni + 1) % FRAMES_SPRITE;
                     contadorAnimacaoIni = 0;
                 }
 
@@ -1432,19 +1522,20 @@ int main(void)
 
                 if (contadorAnimacaoAst >= 6)
                 {
-                    frameAtualAst = (frameAtualAst + 1) % totalFramesAst;
+                    frameAtualAst = (frameAtualAst + 1) % FRAMES_SPRITE;
                     contadorAnimacaoAst = 0;
                 }
 
                 contadorAnimacao++;
                 if (contadorAnimacao >= 8) {
-                    frameAtual = (frameAtual + 1) % totalFrames;
+                    frameAtual = (frameAtual + 1) % FRAMES_SPRITE;
                     contadorAnimacao = 0;
                 }
             }
 
-            if (telaAtual == JOGO && !game_over && !computador_aberto) {
-
+            if (telaAtual == JOGO && !game_over &&
+                !campanha_concluida && !computador_aberto && transicao_timer == 0)
+            {
                 if (!existem_inimigos_ativos(inimigos))
                 {
                     contador_spawn++;
@@ -1593,7 +1684,8 @@ int main(void)
                 }
 
                 // Movimentacao do asteroide
-                for (int i = 0; i < MAX_ASTEROIDES; ++i)
+                int asteroides_ativos = quantidade_asteroides(fase_atual);
+                for (int i = 0; i < asteroides_ativos; ++i)
                 {
                     asteroides[i].x -= asteroides[i].velocidade * multiplicador_velocidade;
 
@@ -1614,9 +1706,9 @@ int main(void)
                             float dx = projeteis[i].x - asteroides[j].x;
                             float dy = projeteis[i].y - asteroides[j].y;
 
-                            float distancia = sqrtf(dx * dx + dy * dy);
+                            float raio = asteroides[j].raio;
 
-                            if (distancia <= asteroides[j].raio)
+                            if (dx * dx + dy * dy <= raio * raio)
                             {
                                 projeteis[i].ativo = false;
 
@@ -1645,16 +1737,13 @@ int main(void)
                                 float dx = projeteis[i].x - inimigos[j].x;
                                 float dy = projeteis[i].y - inimigos[j].y;
 
-                                float distancia = sqrtf(dx * dx + dy * dy);
+                                float raio = inimigos[j].raio;
 
-                                if (distancia <= inimigos[j].raio)
+                                if (dx * dx + dy * dy <= raio * raio)
                                 {
                                     projeteis[i].ativo = false;
 
                                     inimigos[j].vida--;
-
-                                    printf("Inimigo %d | Vida: %d\n",
-                                        j, inimigos[j].vida);
 
                                     if (inimigos[j].vida <= 0)
                                     {
@@ -1668,29 +1757,44 @@ int main(void)
                                         if (inimigos[j].resposta_correta)
                                         {
                                             score += 100;
+                                            int fase_anterior = fase_atual;
+                                            campanha_concluida =
+                                                registrar_acerto(&fase_atual, &acertos_fase);
+                                            avancou_fase = (fase_atual != fase_anterior);
+                                            // Iniciar a transicao entre fases
+                                            if (avancou_fase)
+                                            {
+                                                transicao_timer = TEMPO_TRANSICAO;
+                                                memset(keys, 0, sizeof(keys));
+                                            }
 
                                             feedback_timer = 180;
                                             feedback_correto = true;
 
-
-                                            printf("RESPOSTA CORRETA! Pontos: %d\n",
-                                                score);
+                                            printf("RESPOSTA CORRETA! Pontos: %d\n", score);
 
                                             reset_inimigos(inimigos);
-
                                             contador_spawn = 0;
                                             scratch_length = 0;
                                             scratchpad[0] = '\0';
+                                            mostrar_dica = false;
 
-                                            new_question(question, &correct, enemies);
+                                            // Nao transportar tiros de uma fase para outra.
+                                            if (avancou_fase || campanha_concluida)
+                                            {
+                                                reset_projeteis(projeteis);
+                                                reset_projeteis_inimigos(projeteisInimigos);
+                                            }
 
-                                            distribuir_respostas(inimigos, enemies, correct);
+                                            if (!campanha_concluida)
+                                                new_question(question, fase_atual, inimigos);
                                         }
                                         else
                                         {
                                             score -= PENALIDADE_ERRO;
                                             feedback_timer = 180;
                                             feedback_correto = false;
+                                            avancou_fase = false;
                                             // Impedir pontuacao negativa
                                             if (score < 0)
                                             {
@@ -1709,18 +1813,15 @@ int main(void)
                     }
                 }
 
-                for (int i = 0; i < MAX_ASTEROIDES; i++)
+                for (int i = 0; i < MAX_ASTEROIDES && !campanha_concluida && transicao_timer == 0; i++)
                 {
                     float distanciaX = asteroides[i].x - ship_x;
                     float distanciaY = asteroides[i].y - ship_y;
 
-                    float distancia = sqrtf(
-                        distanciaX * distanciaX +
-                        distanciaY * distanciaY
-                    );
+                    float raio = SHIP_RADIUS + asteroides[i].raio;
 
                     if (invulnerabilidade == 0 &&
-                        distancia <= SHIP_RADIUS + asteroides[i].raio)
+                        distanciaX * distanciaX + distanciaY * distanciaY <= raio * raio)
                     {
                         lives--;
 
@@ -1744,16 +1845,17 @@ int main(void)
                 }
 
                 // Colisao dos projeteis inimigos com o jogador
-                for (int i = 0; i < MAX_PROJETEIS_INIMIGOS; i++)
+                for (int i = 0; i < MAX_PROJETEIS_INIMIGOS &&
+                    !game_over && !campanha_concluida && transicao_timer == 0; i++)
                 {
                     if (projeteisInimigos[i].ativo)
                     {
                         float dx = projeteisInimigos[i].x - ship_x;
                         float dy = projeteisInimigos[i].y - ship_y;
 
-                        float distancia = sqrtf(dx * dx + dy * dy);
+                        float raio = SHIP_RADIUS + 8.0f;
 
-                        if (distancia <= SHIP_RADIUS + 8.0f)
+                        if (dx * dx + dy * dy <= raio * raio)
                         {
                             projeteisInimigos[i].ativo = false;
 
@@ -1780,7 +1882,7 @@ int main(void)
                 // Colisao entre o jogador e os inimigos
                 for (int i = 0; i < MAX_INIMIGOS; i++)
                 {
-                    if (game_over)
+                    if (game_over || campanha_concluida || transicao_timer > 0)
                         break;
 
                     if (inimigos[i].ativo)
@@ -1788,10 +1890,10 @@ int main(void)
                         float dx = inimigos[i].x - ship_x;
                         float dy = inimigos[i].y - ship_y;
 
-                        float distancia = sqrtf(dx * dx + dy * dy);
+                        float raio = SHIP_RADIUS + inimigos[i].raio;
 
                         if (invulnerabilidade == 0 &&
-                            distancia <= SHIP_RADIUS + inimigos[i].raio)
+                            dx * dx + dy * dy <= raio * raio)
                         {
                             lives--;
 
@@ -1828,8 +1930,6 @@ int main(void)
         {
             redesenhar = false;
 
-            al_clear_to_color(al_map_rgb(0, 0, 20));
-
             // =================================
             // MENU PRINCIPAL
             // =================================
@@ -1863,19 +1963,36 @@ int main(void)
             else if (telaAtual == JOGO)
             {
                 // Background procedural
-                desenhar_estrelas(estrelas);
+                desenhar_estrelas(estrelas, fase_atual);
 
                 ALLEGRO_COLOR white = al_map_rgb(240, 245, 255);
                 ALLEGRO_COLOR red = al_map_rgb(245, 65, 75);
                 ALLEGRO_COLOR cyan = al_map_rgb(70, 220, 255);
 
                 // Header HUD
-                draw_textf(font, red, 55, 55, 0, "VIDAS: %d", lives);
-                draw_textf(font, cyan, LARGURA - 55, 55, ALLEGRO_ALIGN_RIGHT, "PONTOS: %d", score);
-                draw_text(font, white, LARGURA / 2, 65, ALLEGRO_ALIGN_CENTRE, "ASTROMATH");
-                draw_text(font, white, LARGURA / 2, 190, ALLEGRO_ALIGN_CENTRE, question);
-                draw_textf(font, cyan, LARGURA - 55, 100,
+                al_draw_textf(font, red, 55, 55, 0, "VIDAS: %d", lives);
+                al_draw_textf(font, cyan, LARGURA - 55, 55, ALLEGRO_ALIGN_RIGHT, "PONTOS: %d", score);
+                al_draw_text(font, white, LARGURA / 2, 65, ALLEGRO_ALIGN_CENTRE, "ASTROMATH");
+                al_draw_text(font, white, LARGURA / 2, 190, ALLEGRO_ALIGN_CENTRE, question);
+                al_draw_text(font, cyan, LARGURA / 2, 230,
+                    ALLEGRO_ALIGN_CENTRE, nome_fase(fase_atual));
+                al_draw_textf(font, cyan, LARGURA - 55, 100,
                     ALLEGRO_ALIGN_RIGHT, "NIVEL: %d", nivel);
+                al_draw_textf(
+                    font, cyan,
+                    LARGURA - 55, 150,
+                    ALLEGRO_ALIGN_RIGHT,
+                    "FASE: %d/%d",
+                    fase_atual, MAX_FASES
+                );
+
+                al_draw_textf(
+                    font, white,
+                    LARGURA - 55, 200,
+                    ALLEGRO_ALIGN_RIGHT,
+                    "ACERTOS: %d/%d",
+                    acertos_fase, ACERTOS_POR_FASE
+                );
 
                 // Feedback das respostas matematicas
                 if (feedback_timer > 0)
@@ -1888,7 +2005,7 @@ int main(void)
                             LARGURA / 2,
                             120,
                             ALLEGRO_ALIGN_CENTRE,
-                            "RESPOSTA CORRETA! +100"
+                            avancou_fase ? "NOVA FASE! +100" : "RESPOSTA CORRETA! +100"
                         );
                     }
                     else
@@ -1917,7 +2034,7 @@ int main(void)
                 else
                     cor_calor = al_map_rgb(50, 220, 120);
 
-                draw_textf(font, cor_calor, 55, 105, 0,
+                al_draw_textf(font, cor_calor, 55, 105, 0,
                     "CALOR: %d%%", (int)calor_arma);
 
                 al_draw_filled_rectangle(
@@ -1940,7 +2057,7 @@ int main(void)
 
                 if (superaquecida)
                 {
-                    draw_text(font, cor_calor, 375, 105, 0,
+                    al_draw_text(font, cor_calor, 375, 105, 0,
                         "ARMA SUPERAQUECIDA!");
                 }
 
@@ -1970,7 +2087,7 @@ int main(void)
                     if (bitmap_Asteroide)
                     {
                         int larguraFrameAst =
-                            al_get_bitmap_width(bitmap_Asteroide) / totalFramesAst;
+                            al_get_bitmap_width(bitmap_Asteroide) / FRAMES_SPRITE;
                         int alturaFrameAst = al_get_bitmap_height(bitmap_Asteroide);
 
                         float escala = (asteroides[i].raio * 2.0f) /
@@ -1978,7 +2095,7 @@ int main(void)
 
                         float largura = larguraFrameAst * escala;
                         float altura = alturaFrameAst * escala;
-                        int frameIndividual = (frameAtualAst + i) % totalFramesAst;
+                        int frameIndividual = (frameAtualAst + i) % FRAMES_SPRITE;
                         al_draw_scaled_bitmap(
                             bitmap_Asteroide,
                             frameIndividual * larguraFrameAst, 0,
@@ -2001,10 +2118,10 @@ int main(void)
                 }
 
                 // DESENHAR O JOGADOR
-                int larguraFrame = al_get_bitmap_width(bitmap_Jogador) / totalFrames;
+                int larguraFrame = al_get_bitmap_width(bitmap_Jogador) / FRAMES_SPRITE;
                 int alturaFrame = al_get_bitmap_height(bitmap_Jogador);
 
-                if (game_over || invulnerabilidade == 0 ||
+                if (game_over || campanha_concluida || invulnerabilidade == 0 ||
                     (invulnerabilidade / 10) % 2 == 0)
                 {
                     al_draw_bitmap_region(
@@ -2016,17 +2133,17 @@ int main(void)
                         0
                     );
 
-                    draw_text(font, white, ship_x, ship_y + 72,
+                    al_draw_text(font, white, ship_x, ship_y + 72,
                         ALLEGRO_ALIGN_CENTRE, "NAVE");
                 }
 
-                // Desenhar efeitos de explosao
-                desenhar_inimigos(inimigos, bitmap_Inimigo, frameAtualIni, totalFramesIni, font);
+                // Desenhar inimigos, projeteis e efeitos.
+                desenhar_inimigos(inimigos, bitmap_Inimigo, frameAtualIni, font);
                 desenhar_projeteis(projeteis);
                 desenhar_projeteis_inimigos(projeteisInimigos);
                 desenhar_particulas(particulas);
 
-                if (computador_aberto && !game_over)
+                if (computador_aberto && !game_over && !campanha_concluida)
                 {
                     desenhar_computador_bordo(
                         font,
@@ -2036,16 +2153,110 @@ int main(void)
                         score,
                         nivel,
                         calor_arma,
-                        mostrar_dica
+                        mostrar_dica,
+                        fase_atual
                     );
                 }
 
-                // Game Over
-                if (game_over) {
+                // Tela de transicao entre fases
+                if (transicao_timer > 0 && !game_over &&
+                    !campanha_concluida)
+                {
+                    ALLEGRO_COLOR cor_transicao =
+                        al_map_rgb(70, 220, 255);
+
+                    // Escurecer o cenario
+                    al_draw_filled_rectangle(
+                        0, 0, LARGURA, ALTURA,
+                        al_map_rgba(0, 0, 0, 180)
+                    );
+
+                    // Painel principal
+                    al_draw_filled_rounded_rectangle(
+                        360, 300, 1560, 780,
+                        25, 25,
+                        al_map_rgb(12, 25, 42)
+                    );
+
+                    al_draw_rounded_rectangle(
+                        360, 300, 1560, 780,
+                        25, 25, cor_transicao, 3.0f
+                    );
+
+                    al_draw_text(
+                        font, al_map_rgb(50, 255, 120),
+                        LARGURA / 2, 350,
+                        ALLEGRO_ALIGN_CENTRE,
+                        "FASE ANTERIOR CONCLUIDA!"
+                    );
+
+                    al_draw_textf(
+                        font, cor_transicao,
+                        LARGURA / 2, 430,
+                        ALLEGRO_ALIGN_CENTRE,
+                        "FASE %02d", fase_atual
+                    );
+
+                    al_draw_text(
+                        font, white,
+                        LARGURA / 2, 500,
+                        ALLEGRO_ALIGN_CENTRE,
+                        nome_fase(fase_atual)
+                    );
+
+                    al_draw_text(
+                        font, white,
+                        LARGURA / 2, 570,
+                        ALLEGRO_ALIGN_CENTRE,
+                        "Prepare-se para o proximo desafio"
+                    );
+
+                    // Barra do temporizador
+                    float progresso =
+                        (float)transicao_timer / TEMPO_TRANSICAO;
+
+                    al_draw_filled_rectangle(
+                        560, 650, 1360, 665,
+                        al_map_rgb(35, 45, 60)
+                    );
+
+                    al_draw_filled_rectangle(
+                        560, 650,
+                        560 + 800.0f * progresso,
+                        665, cor_transicao
+                    );
+
+                    // Contagem regressiva
+                    al_draw_textf(
+                        font, white,
+                        LARGURA / 2, 700,
+                        ALLEGRO_ALIGN_CENTRE,
+                        "Iniciando em %d...",
+                        (transicao_timer + 59) / 60
+                    );
+                }
+
+
+                // Resultado da campanha (chefes serao adicionados na etapa 15).
+                if (campanha_concluida)
+                {
+                    al_draw_filled_rounded_rectangle(410, 350, 1510, 690,
+                        24, 24, al_map_rgb(16, 20, 48));
+                    al_draw_text(font, al_map_rgb(50, 255, 120),
+                        LARGURA / 2, 395, ALLEGRO_ALIGN_CENTRE, "CAMPANHA CONCLUIDA!");
+                    al_draw_textf(font, white, LARGURA / 2, 470,
+                        ALLEGRO_ALIGN_CENTRE, "Pontuacao final: %d", score);
+                    al_draw_textf(font, cyan, LARGURA / 2, 530,
+                        ALLEGRO_ALIGN_CENTRE, "Questoes certas: %d/%d",
+                        MAX_FASES * ACERTOS_POR_FASE, MAX_FASES * ACERTOS_POR_FASE);
+                    al_draw_text(font, white, LARGURA / 2, 615,
+                        ALLEGRO_ALIGN_CENTRE, "R - Reiniciar | ESC - Menu");
+                }
+                else if (game_over) {
                     al_draw_filled_rounded_rectangle(560, 390, 1360, 650, 24, 24, al_map_rgb(16, 20, 48));
-                    draw_text(font, red, LARGURA / 2, 425, ALLEGRO_ALIGN_CENTRE, "FIM DE JOGO");
-                    draw_textf(font, white, LARGURA / 2, 500, ALLEGRO_ALIGN_CENTRE, "Pontuacao final: %d", score);
-                    draw_text(font, white, LARGURA / 2, 570, ALLEGRO_ALIGN_CENTRE, "Pressione R para jogar novamente ou ESC para o Menu");
+                    al_draw_text(font, red, LARGURA / 2, 425, ALLEGRO_ALIGN_CENTRE, "FIM DE JOGO");
+                    al_draw_textf(font, white, LARGURA / 2, 500, ALLEGRO_ALIGN_CENTRE, "Pontuacao final: %d", score);
+                    al_draw_text(font, white, LARGURA / 2, 570, ALLEGRO_ALIGN_CENTRE, "Pressione R para jogar novamente ou ESC para o Menu");
                 }
             }
 
@@ -2053,16 +2264,16 @@ int main(void)
             else if (telaAtual == CONFIGURACOES)
             {
                 al_clear_to_color(al_map_rgb(0, 0, 30));
-                draw_text(font, al_map_rgb(255, 255, 255), LARGURA / 2, ALTURA / 2 - 30, ALLEGRO_ALIGN_CENTRE, "TELA DE CONFIGURACOES");
-                draw_text(font, al_map_rgb(150, 150, 150), LARGURA / 2, ALTURA / 2 + 30, ALLEGRO_ALIGN_CENTRE, "Pressione ESC para voltar ao menu");
+                al_draw_text(font, al_map_rgb(255, 255, 255), LARGURA / 2, ALTURA / 2 - 30, ALLEGRO_ALIGN_CENTRE, "TELA DE CONFIGURACOES");
+                al_draw_text(font, al_map_rgb(150, 150, 150), LARGURA / 2, ALTURA / 2 + 30, ALLEGRO_ALIGN_CENTRE, "Pressione ESC para voltar ao menu");
             }
 
             // RANKING
             else if (telaAtual == RANKING)
             {
                 al_clear_to_color(al_map_rgb(0, 0, 30));
-                draw_text(font, al_map_rgb(255, 255, 255), LARGURA / 2, ALTURA / 2 - 30, ALLEGRO_ALIGN_CENTRE, "TELA DE RANKING");
-                draw_text(font, al_map_rgb(150, 150, 150), LARGURA / 2, ALTURA / 2 + 30, ALLEGRO_ALIGN_CENTRE, "Pressione ESC para voltar ao menu");
+                al_draw_text(font, al_map_rgb(255, 255, 255), LARGURA / 2, ALTURA / 2 - 30, ALLEGRO_ALIGN_CENTRE, "TELA DE RANKING");
+                al_draw_text(font, al_map_rgb(150, 150, 150), LARGURA / 2, ALTURA / 2 + 30, ALLEGRO_ALIGN_CENTRE, "Pressione ESC para voltar ao menu");
             }
 
             al_flip_display();
