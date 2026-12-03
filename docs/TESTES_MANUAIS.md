@@ -4,7 +4,13 @@
 
 Em resposta à solicitação de testar a cópia intermediária distribuída como `AstroMath-teste.zip`, o usuário informou que o jogo compilou e abriu e, após receber a lista abaixo, respondeu que funcionou. A lista solicitada abrangia música e volume, escudo e dano, passagem para a segunda fase e pontuação persistente após reiniciar o jogo. Trata-se de um relato geral do usuário, sem registro individual de cada passo, versão por hash, avisos, valores de FPS ou memória. Não equivale a uma validação completa da campanha nem das alterações posteriores à cópia testada.
 
-Posteriormente, após receber `AstroMath-sprites-teste.zip`, o usuário informou que testou todas as fases e que funcionaram. Esse relato confirma o teste da campanha pelo usuário, mas não registra medições de FPS ou RAM, nem resultados específicos de cada caso da tabela.
+Posteriormente, após receber `AstroMath-sprites-teste.zip`, o usuário informou que testou todas as fases e que funcionaram. Esse relato confirma o teste da campanha pelo usuário, mas não registra separadamente cada caso da tabela.
+
+Em capturas posteriores de uma fase comum na configuração Release, o Gerenciador de Tarefas mostrou **46,8 MB de memória em um instante**, e o console mostrou aproximadamente **58,9 a 60,1 FPS** no trecho visível, com a maioria das leituras em torno de 60. A plataforma não foi informada. Os registros não mostram o maior consumo de memória, a duração da amostra nem o desempenho das cinco fases ou dos chefões. Não é possível concluir por eles que as metas foram mantidas durante toda a partida.
+
+Foram executados testes isolados em C com MSVC: o ranking passou com `/W4 /WX`, inclusive em um diretório com caracteres `漢字`; as rotinas de áudio passaram com `/W4`, usando dublês para simular falhas de inicialização e limites de volume. Esses testes não substituem execução integrada no jogo após as alterações. Os desenhos alternativos na ausência de imagens ainda precisam de conferência em execução.
+
+O carregamento de imagens também passou em teste isolado com funções simuladas para arquivos ausentes e dimensões inválidas. Esse teste não abriu uma janela e não confirmou a aparência do desenho alternativo.
 
 ## Roteiro para a versão final
 
@@ -28,4 +34,9 @@ Anote a data, o commit, a configuração (Debug ou Release, x64) e o computador 
 | Ranking | Concluir partidas, fechar e abrir novamente o jogo; testar arquivo ausente ou inválido em cópia de teste. | Pontuação persiste, ordenação está correta e arquivo ausente ou inválido não impede o jogo de abrir. |
 | Desempenho | Testar uma partida completa, inclusive chefões, em Release x64. | Medir FPS e memória no computador; registrar método, valores e condições em vez de supor que as metas foram atingidas. |
 
-No Windows, o Gerenciador de Tarefas pode ajudar a observar memória durante a execução; registre qual coluna utilizou e o maior valor observado. A saída de FPS existente no console pode auxiliar a observação, mas faça medições em condições representativas e registre variações.
+Para observar desempenho no Windows:
+
+1. Selecione **Release / x64** no Visual Studio, compile e execute o jogo. Registre a versão ou commit e o computador usado.
+2. Abra o **Gerenciador de Tarefas** com Ctrl+Shift+Esc e localize `AstroMath.exe`; anote qual coluna de memória utilizou e seu valor. Faça observações no menu, em uma fase comum, em batalha com chefão e em uma cena com muitos objetos.
+3. Consulte as linhas `FPS` no console e anote as leituras e os cenários. Para verificar o máximo de memória de toda a partida, use uma ferramenta que registre o pico durante a execução; um único valor do Gerenciador de Tarefas é apenas um instantâneo.
+4. Registre o menor FPS observado, o pico de memória efetivamente medido, a duração e as condições. Se tiver apenas amostras, apresente-as como amostras, sem chamar o maior valor visualizado de pico comprovado.

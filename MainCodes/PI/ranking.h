@@ -10,9 +10,10 @@ typedef struct {
     int quantidade;
 } Ranking;
 
-/* Arquivo inexistente representa um ranking vazio. */
+/* Caminhos sao UTF-8; arquivo inexistente representa um ranking vazio. */
 bool ranking_carregar(Ranking* ranking, const char* caminho);
-/* Acrescenta uma partida e grava as dez maiores pontuacoes. */
+/* Acrescenta uma partida e grava as dez maiores pontuacoes.
+   Em falha, mantem o ranking original em memoria. */
 bool ranking_registrar(Ranking* ranking, const char* caminho, int pontos);
 
 #endif
