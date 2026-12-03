@@ -21,6 +21,6 @@ Use o mouse no menu, setas ou WASD para mover, Espaço para disparar, P para pau
 
 ## Estado das verificações
 
-O usuário informou que executou a cópia de teste no Visual Studio e que todas as fases funcionaram. Em imagens do teste em **Release, numa fase comum**, o Gerenciador de Tarefas mostrou **46,8 MB em um instante**, e a saída do jogo mostrou aproximadamente **58,9 a 60,1 FPS em uma amostra**, majoritariamente perto de 60. A plataforma não foi informada. Essas imagens não estabelecem o pico de memória nem o desempenho durante toda a campanha. A meta de 60 FPS e de uso abaixo de 100 MB deve ser verificada no computador de apresentação com o roteiro de testes.
+O usuário informou que executou uma versão anterior no Visual Studio e que todas as fases funcionaram. As alterações posteriores na nave e nos itens precisam ser verificadas em execução. Na versão anterior, em imagens do teste em **Release, numa fase comum**, o Gerenciador de Tarefas mostrou **46,8 MB em um instante**, e a saída do jogo mostrou aproximadamente **58,9 a 60,1 FPS em uma amostra**, majoritariamente perto de 60. A plataforma não foi informada. Essas imagens não estabelecem o pico de memória nem o desempenho da versão alterada ou de toda a campanha. A meta de 60 FPS e de uso abaixo de 100 MB deve ser verificada no computador de apresentação com o roteiro de testes.
 
-Os cinco sprites de chefões foram criados com auxílio de IA. A música e os efeitos são sintetizados pelo código do jogo; a biblioteca Allegro tem sua própria licença.
+Os sprites da nave principal e dos cinco chefões foram criados com auxílio de IA. A música e os efeitos são sintetizados pelo código do jogo; a biblioteca Allegro tem sua própria licença.

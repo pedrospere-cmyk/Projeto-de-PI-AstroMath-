@@ -5,6 +5,9 @@ estreito e dimensões inválidas do sprite de chefão. Ele verifica o retorno
 das funções de carregamento e a liberação dos bitmaps inválidos; não abre uma
 janela e não verifica o desenho alternativo em execução.
 
+Também verifica que os sprites comuns são descartados se a largura for menor
+que quatro, se ela não for divisível por quatro ou se a altura for zero.
+
 Depois de restaurar os pacotes NuGet do projeto, abra o **Prompt de Comando
 do Desenvolvedor para Visual Studio** na raiz do projeto e execute:
 

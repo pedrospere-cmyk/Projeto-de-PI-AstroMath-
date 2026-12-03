@@ -6,6 +6,10 @@ Em resposta à solicitação de testar a cópia intermediária distribuída como
 
 Posteriormente, após receber `AstroMath-sprites-teste.zip`, o usuário informou que testou todas as fases e que funcionaram. Esse relato confirma o teste da campanha pelo usuário, mas não registra separadamente cada caso da tabela.
 
+Após esse relato, a nave principal e os itens coletáveis foram modificados. A confirmação anterior não abrange a versão com essas mudanças; seus testes de execução e de desempenho devem ser feitos separadamente.
+
+O teste isolado de itens `tests/test_itens.c` foi compilado com MSVC e passou com saída `itens: ok`. Ele verifica criação, limite e efeitos dos itens; não verifica sua coleta em execução gráfica.
+
 Em capturas posteriores de uma fase comum na configuração Release, o Gerenciador de Tarefas mostrou **46,8 MB de memória em um instante**, e o console mostrou aproximadamente **58,9 a 60,1 FPS** no trecho visível, com a maioria das leituras em torno de 60. A plataforma não foi informada. Os registros não mostram o maior consumo de memória, a duração da amostra nem o desempenho das cinco fases ou dos chefões. Não é possível concluir por eles que as metas foram mantidas durante toda a partida.
 
 Foram executados testes isolados em C com MSVC: o ranking passou com `/W4 /WX`, inclusive em um diretório com caracteres `漢字`; as rotinas de áudio passaram com `/W4`, usando dublês para simular falhas de inicialização e limites de volume. Esses testes não substituem execução integrada no jogo após as alterações. Os desenhos alternativos na ausência de imagens ainda precisam de conferência em execução.
@@ -21,6 +25,7 @@ Anote a data, o commit, a configuração (Debug ou Release, x64) e o computador 
 | Compilação | Restaurar os pacotes e compilar no Visual Studio em x64. | Compilação concluída sem erros; registrar avisos relevantes. |
 | Recursos | Executar com o diretório de trabalho apontando para `Assets`. | Menu, jogador e demais imagens disponíveis aparecem. |
 | Comandos | Mover com setas e WASD, disparar e voltar ao menu. | Nave responde, arma respeita o resfriamento e Esc retorna ao menu. |
+| Itens | Destruir asteroides especiais e coletar os três tipos; testar pausa e entrada do chefão. | Cruz verde dá vida até três ou 100 pontos com vidas cheias; cristal azul resfria e libera arma; círculo dourado dá 150 pontos. Itens param na pausa e somem ao entrar no chefe. |
 | Computador | Abrir com Tab, digitar, apagar, limpar e alternar a dica. | Texto e dica aparecem; combate fica suspenso e retoma ao fechar. |
 | Pausa | Pressionar P durante combate, entrada de chefão e transição; abrir e fechar o computador durante a pausa. | Nave, projéteis e contadores permanecem parados até retomar. |
 | Matemática | Resolver pelo menos uma questão de cada tipo, incluindo números negativos quando aparecerem. | A alternativa correta é identificada; erros e acertos têm o efeito previsto. |

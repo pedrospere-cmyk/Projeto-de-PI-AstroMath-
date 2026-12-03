@@ -34,12 +34,16 @@ int main(void) {
     assert(!player && !asteroid && !enemy && destroyed == 3);
     boss = carregar_sprite_boss(2); assert(!boss && destroyed == 4);
     fake_width = 7;
-    boss = carregar_sprite_boss(3); assert(!boss && destroyed == 5);
+    assert(carregar_texturas_jogo(&player, &asteroid, &enemy));
+    assert(!player && !asteroid && !enemy && destroyed == 7);
+    boss = carregar_sprite_boss(3); assert(!boss && destroyed == 8);
     fake_width = 8; fake_height = 0;
-    boss = carregar_sprite_boss(4); assert(!boss && destroyed == 6);
+    assert(carregar_texturas_jogo(&player, &asteroid, &enemy));
+    assert(!player && !asteroid && !enemy && destroyed == 11);
+    boss = carregar_sprite_boss(4); assert(!boss && destroyed == 12);
     fake_width = 8; fake_height = 8;
-    boss = carregar_sprite_boss(5); assert(boss && destroyed == 6);
-    liberar_bitmap(&boss); assert(!boss && destroyed == 7);
+    boss = carregar_sprite_boss(5); assert(boss && destroyed == 12);
+    liberar_bitmap(&boss); assert(!boss && destroyed == 13);
     puts("image fallback: ok");
     return 0;
 }

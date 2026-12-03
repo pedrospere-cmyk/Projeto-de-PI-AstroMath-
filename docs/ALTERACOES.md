@@ -8,6 +8,8 @@ Este documento explica as partes acrescentadas ou desenvolvidas na campanha para
 
 Ao destruir a nave certa, o jogador ganha 100 pontos e um acerto. Uma resposta errada desconta 25 pontos, com mínimo zero. Depois de cinco acertos, os projéteis anteriores são limpos e o chefão entra. Vencer concede 500 pontos, inicia a transição para a próxima fase e cria a próxima questão. A vitória do quinto encerra a campanha. Um asteroide com círculo dourado vale 50 pontos quando destruído.
 
+Asteroides especiais também geram um item aleatório. Para receber o efeito, a nave deve tocá-lo antes de ele desaparecer: vida recupera uma vida até o limite de três ou rende 100 pontos quando as vidas estão cheias; resfriamento zera o calor e desbloqueia a arma; pontos concede 150 pontos. Os itens deslocam-se para a esquerda, duram até dez segundos e têm um limite de oito ativos. Eles param durante a pausa e são removidos na entrada do chefão. Os tipos e valores foram definidos para esta implementação porque o histórico consultado não especificava quais itens cairiam.
+
 ## Chefões e escudo
 
 `Boss` reúne posição, vida, tempo do escudo, desafio e estado. Os chefões Órbita, Cometa, Nebulosa, Pulsar e Supernova diferem em cores, vida, movimento e padrões de disparo. Com o escudo ativo, o jogador usa Tab para abrir o computador, digita uma resposta inteira e pressiona Enter. `validar_resposta_boss` usa `strtol` para recusar uma entrada sem número, fora do intervalo ou com caracteres extras; erros geram aviso visual.
@@ -16,7 +18,7 @@ Uma resposta correta desativa o escudo e inicia `TEMPO_VULNERAVEL`, de 300 atual
 
 ## Sprites e alternativas visuais
 
-Cada arquivo `Assets/boss1.png` a `boss5.png` contém quatro quadros horizontais do respectivo chefão. O jogo carrega o sprite do confronto atual, avança um quadro a cada oito atualizações e o libera ao terminar. A animação para com a pausa ou com o computador aberto. Se o arquivo faltar ou não tiver dimensões adequadas, o jogo desenha o chefão com formas geométricas. Há alternativas de desenho para o menu, o jogador, inimigos e asteroides quando suas imagens não são carregadas. Os sprites dos chefões foram gerados com auxílio de IA; o uso dessa ferramenta não deve ser omitido na apresentação.
+Cada arquivo `Assets/boss1.png` a `boss5.png` contém quatro quadros horizontais do respectivo chefão. O jogo carrega o sprite do confronto atual, avança um quadro a cada oito atualizações e o libera ao terminar. `Assets/jogador.png` também contém quatro quadros da nova nave principal. A animação para com a pausa ou com o computador aberto. Se o arquivo faltar ou não tiver dimensões adequadas, o jogo desenha o chefão com formas geométricas. Há alternativas de desenho para o menu, o jogador, inimigos e asteroides quando suas imagens não são carregadas. Os sprites da nave e dos chefões foram gerados com auxílio de IA; o uso dessa ferramenta não deve ser omitido na apresentação.
 
 ## Controles e computador de bordo
 
@@ -34,4 +36,4 @@ O teclado controla movimento e disparo; o mouse seleciona itens no menu. **P** p
 
 `PI.c` mantém o ciclo de eventos, objetos, matemática, colisões e desenho; `audio.c/.h` reúne a geração e reprodução de sons; `ranking.c/.h` cuida da persistência; `MainCodes/AstroMath` contém a solução, projeto e pacotes declarados. Vetores têm tamanhos máximos, e o sprite de um único chefão é carregado por vez. O temporizador é configurado para 60 atualizações por segundo, mas isso não garante FPS real ou limite de RAM: o resultado precisa ser observado em execução.
 
-O usuário informou ter jogado todas as fases e que funcionaram. Em uma fase comum na configuração Release, imagens fornecidas pelo usuário mostraram 46,8 MB em um instante e cerca de 58,9 a 60,1 FPS em uma amostra; a plataforma e o pico de memória não foram informados. Foram realizados testes isolados do ranking e do áudio, que não substituem um teste integrado após alterações. Consulte `TESTES_MANUAIS.md` para os casos e as condições de medição.
+O usuário informou ter jogado todas as fases de uma versão anterior e que funcionaram. Em uma fase comum dessa versão na configuração Release, imagens fornecidas pelo usuário mostraram 46,8 MB em um instante e cerca de 58,9 a 60,1 FPS em uma amostra; a plataforma e o pico de memória não foram informados. Foram realizados testes isolados do ranking e do áudio, que não substituem um teste integrado após as alterações posteriores. Consulte `TESTES_MANUAIS.md` para os casos e as condições de medição.

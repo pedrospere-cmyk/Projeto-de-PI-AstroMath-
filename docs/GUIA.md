@@ -35,6 +35,8 @@ Cada questão apresenta alternativas nas naves inimigas. Destruir a nave correta
 
 Abra o computador com **Tab** e resolva a questão. Contra o chefão com escudo ativo, digite somente o resultado inteiro e pressione **Enter**. Uma resposta correta desliga o escudo e devolve o jogador ao combate. Durante a janela de vulnerabilidade, acerte o chefão com disparos. Se o tempo acabar antes da derrota, o escudo retorna com uma nova questão. Cada vitória sobre um chefão concede **500 pontos**; a quinta encerra a campanha. Asteroides destacados por um círculo dourado concedem **50 pontos** quando destruídos.
 
+Ao destruir um asteroide especial, além dos 50 pontos, surge um item aleatório. Encoste a nave no item para coletá-lo antes que desapareça: a cruz verde recupera uma vida até o limite de três (se já houver três, concede 100 pontos); o cristal azul resfria a arma e remove o bloqueio por superaquecimento; e o círculo dourado concede 150 pontos. Os itens duram até dez segundos, param durante a pausa e desaparecem na entrada do chefão.
+
 O ranking guarda até dez pontuações, sem nomes, no diretório de dados do usuário indicado pelo Allegro. Uma partida encerrada por derrota ou vitória é registrada uma vez. Se a leitura ou a gravação falhar, o jogo informa a indisponibilidade no console e evita sobrescrever um arquivo inválido. O volume ajustado na tela de configurações vale para a sessão atual.
 
 ## Organização e conceitos
@@ -47,12 +49,13 @@ O ranking guarda até dez pontuações, sem nomes, no diretório de dados do usu
 - A lógica usa um temporizador configurado para 60 atualizações por segundo. Isso é uma **meta de funcionamento**, não uma medição de desempenho.
 - Colisões circulares comparam o quadrado da distância entre centros ao quadrado da soma ou do raio usado, evitando uma raiz quadrada para cada comparação.
 - O escudo do chefão é desativado por uma resposta correta; o contador de vulnerabilidade é expresso em atualizações. Na configuração de 60 atualizações por segundo, 300 atualizações correspondem a cinco segundos de jogo não pausado.
-- Os confrontos são Órbita, Cometa, Nebulosa, Pulsar e Supernova; variam em vida, movimento e disparos. O usuário informou ter testado todas as fases e que funcionaram; o registro detalha os limites dessa confirmação.
+- Os confrontos são Órbita, Cometa, Nebulosa, Pulsar e Supernova; variam em vida, movimento e disparos. O usuário informou ter testado todas as fases de uma versão anterior e que funcionaram; mudanças posteriores ainda precisam ser verificadas.
 - Cada chefão possui uma imagem `Assets/boss1.png` a `boss5.png`, gerada com auxílio de IA, com quatro quadros horizontais. O jogo carrega apenas o sprite da batalha atual, alterna os quadros e usa um desenho alternativo se a imagem faltar ou for inválida. A animação para durante a pausa.
+- A nave principal usa `Assets/jogador.png`, gerado com auxílio de IA em quatro quadros horizontais; o texto antes exibido abaixo dela foi removido.
 - Asteroides especiais aparecem com um círculo dourado e concedem 50 pontos quando destruídos.
 
 O código limita quantidades como projéteis e partículas por constantes. Essas escolhas ajudam a controlar recursos, mas não demonstram, por si só, que a memória permanece abaixo de 100 MB. Em imagens de uma fase comum na configuração Release fornecidas pelo usuário, o Gerenciador de Tarefas mostrou 46,8 MB em um instante, e a saída mostrou cerca de 58,9 a 60,1 FPS numa amostra, principalmente perto de 60. A plataforma não foi informada. Como não há pico de RAM nem duração registrados, essas observações não comprovam as metas durante toda a campanha. Meça no computador de apresentação, incluindo momentos com muitos objetos, antes de afirmar o resultado.
 
 ## Verificação antes da entrega
 
-O usuário informou que executou a cópia de teste e que todas as fases funcionaram. O registro e seus limites estão em `TESTES_MANUAIS.md`. Use a lista para conferir casos de falha e desempenho, registrar o commit e anotar resultados reais. Para entender cada sistema e suas alterações, consulte `ALTERACOES.md`.
+O usuário informou que executou uma cópia anterior e que todas as fases funcionaram; a nave e os itens acrescentados depois ainda precisam de teste em execução. O registro e seus limites estão em `TESTES_MANUAIS.md`. Use a lista para conferir casos de falha e desempenho, registrar o commit e anotar resultados reais. Para entender cada sistema e suas alterações, consulte `ALTERACOES.md`.

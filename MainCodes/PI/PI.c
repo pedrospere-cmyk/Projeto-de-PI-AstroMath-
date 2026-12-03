@@ -26,6 +26,9 @@
 #define SHIP_RADIUS 50.0f
 #define INVULNERABILITY_TIME 120
 #define MAX_ASTEROIDES 3
+#define MAX_ITENS 8
+#define TEMPO_ITEM 600
+#define VIDAS_MAXIMAS 3
 #define MAX_PARTICULAS 150
 #define MAX_ESTRELAS 200
 #define FRAMES_SPRITE 4
@@ -64,6 +67,16 @@ typedef struct {
     float velocidade;
     bool especial;
 } Asteroid;
+
+typedef enum { ITEM_VIDA, ITEM_RESFRIAMENTO, ITEM_PONTOS } TipoItem;
+
+typedef struct {
+    float x;
+    float y;
+    int tempo;
+    TipoItem tipo;
+    bool ativo;
+} Item;
 
 typedef struct {
     float x;
@@ -281,6 +294,51 @@ static void reset_asteroides(Asteroid asteroides[])
         asteroides[i].y = random_between(420, 850);
         asteroides[i].especial = random_between(1, 5) == 1;
     }
+}
+
+// Itens sao limitados para manter o uso de memoria previsivel.
+static void reset_itens(Item itens[])
+{
+    memset(itens, 0, sizeof(Item) * MAX_ITENS);
+}
+
+static void criar_item(Item itens[], float x, float y)
+{
+    for (int i = 0; i < MAX_ITENS; i++)
+    {
+        if (!itens[i].ativo)
+        {
+            itens[i].x = x;
+            itens[i].y = y;
+            itens[i].tempo = TEMPO_ITEM;
+            itens[i].tipo = (TipoItem)random_between(0, 2);
+            itens[i].ativo = true;
+            break;
+        }
+    }
+}
+
+static const char* aplicar_item(TipoItem tipo, int* vidas, int* pontos,
+    float* calor, bool* superaquecida)
+{
+    if (tipo == ITEM_VIDA)
+    {
+        if (*vidas < VIDAS_MAXIMAS)
+        {
+            (*vidas)++;
+            return "ITEM: +1 VIDA";
+        }
+        *pontos += 100;
+        return "VIDAS CHEIAS: +100 PONTOS";
+    }
+    if (tipo == ITEM_RESFRIAMENTO)
+    {
+        *calor = 0.0f;
+        *superaquecida = false;
+        return "ITEM: ARMA RESFRIADA";
+    }
+    *pontos += 150;
+    return "ITEM: +150 PONTOS";
 }
 
 // Cria particulas de explosao.
@@ -1321,6 +1379,13 @@ static void liberar_bitmap(ALLEGRO_BITMAP** bitmap)
     }
 }
 
+static bool sprite_animado_valido(ALLEGRO_BITMAP* sprite)
+{
+    return sprite && al_get_bitmap_width(sprite) >= FRAMES_SPRITE &&
+        al_get_bitmap_width(sprite) % FRAMES_SPRITE == 0 &&
+        al_get_bitmap_height(sprite) > 0;
+}
+
 // Apenas o sprite do chefao atual fica carregado em memoria.
 static ALLEGRO_BITMAP* carregar_sprite_boss(int fase)
 {
@@ -1329,9 +1394,7 @@ static ALLEGRO_BITMAP* carregar_sprite_boss(int fase)
     if (fase < 1 || fase > MAX_FASES) return NULL;
     snprintf(caminho, sizeof(caminho), "boss%d.png", fase);
     sprite = al_load_bitmap(caminho);
-    if (sprite && (al_get_bitmap_width(sprite) < FRAMES_SPRITE ||
-        al_get_bitmap_width(sprite) % FRAMES_SPRITE != 0 ||
-        al_get_bitmap_height(sprite) < 1))
+    if (sprite && !sprite_animado_valido(sprite))
         liberar_bitmap(&sprite);
     if (!sprite)
         printf("AVISO: %s ausente ou invalido; usando chefao alternativo.\n", caminho);
@@ -1351,13 +1414,16 @@ static bool carregar_texturas_jogo(
     *asteroide = al_load_bitmap("asteroide.png");
     *inimigo = al_load_bitmap("inimigo.png");
 
-    // Sprites muito estreitos nao contem os quatro quadros esperados.
-    if (*jogador && al_get_bitmap_width(*jogador) < FRAMES_SPRITE)
+    // A largura deve conter exatamente quatro quadros de mesmo tamanho.
+    if (*jogador && !sprite_animado_valido(*jogador))
         liberar_bitmap(jogador);
-    if (*asteroide && al_get_bitmap_width(*asteroide) < FRAMES_SPRITE)
+    if (*asteroide && !sprite_animado_valido(*asteroide))
         liberar_bitmap(asteroide);
-    if (*inimigo && al_get_bitmap_width(*inimigo) < FRAMES_SPRITE)
+    if (*inimigo && !sprite_animado_valido(*inimigo))
         liberar_bitmap(inimigo);
+
+    if (!*jogador)
+        printf("AVISO: sprite do jogador indisponivel; usando forma alternativa.\n");
 
     // Os asteroides e inimigos tem formas alternativas se faltar a imagem.
     if (!*asteroide)
@@ -1418,6 +1484,7 @@ int main(void)
     Particula particulas[MAX_PARTICULAS] = { 0 };
     Estrela estrelas[MAX_ESTRELAS] = { 0 };
     Projetil projeteis[MAX_PROJETEIS] = { 0 };
+    Item itens[MAX_ITENS] = { 0 };
     Inimigo inimigos[MAX_INIMIGOS] = { 0 };
     Boss boss = { 0 };
     EstadoCombate estado_combate = COMBATE_NORMAL;
@@ -1426,6 +1493,8 @@ int main(void)
 
     int feedback_timer = 0;
     bool feedback_correto = false;
+    int tempo_feedback_item = 0;
+    const char* mensagem_item = "";
     bool computador_aberto = false;
     bool pausado = false;
     bool mostrar_dica = false;
@@ -1845,12 +1914,15 @@ int main(void)
 
             // Reiniciar o asteroide
             reset_asteroides(asteroides);
+            reset_itens(itens);
             reset_particulas(particulas);
             reset_projeteis(projeteis);
             reset_inimigos(inimigos);
             reset_projeteis_inimigos(projeteisInimigos);
 
             feedback_timer = 0;
+            tempo_feedback_item = 0;
+            mensagem_item = "";
             feedback_correto = false;
             computador_aberto = false;
             pausado = false;
@@ -2018,6 +2090,8 @@ int main(void)
                 {
                     feedback_timer--;
                 }
+                if (tempo_feedback_item > 0)
+                    tempo_feedback_item--;
 
                 // Atualizar tempo de invulnerabilidade
                 if (invulnerabilidade > 0)
@@ -2132,7 +2206,10 @@ int main(void)
                             {
                                 projeteis[i].ativo = false;
                                 if (asteroides[j].especial)
+                                {
                                     score += 50;
+                                    criar_item(itens, asteroides[j].x, asteroides[j].y);
+                                }
 
                                 criar_explosao(particulas,
                                     asteroides[j].x,
@@ -2145,6 +2222,30 @@ int main(void)
                                 break;
                             }
                         }
+                    }
+                }
+
+                // Os itens flutuam para a esquerda e somem apos dez segundos.
+                for (int i = 0; i < MAX_ITENS; i++)
+                {
+                    if (!itens[i].ativo) continue;
+                    itens[i].x -= 2.5f;
+                    itens[i].tempo--;
+                    if (itens[i].tempo <= 0 || itens[i].x < -20.0f)
+                    {
+                        itens[i].ativo = false;
+                        continue;
+                    }
+                    float dx = itens[i].x - ship_x;
+                    float dy = itens[i].y - ship_y;
+                    float alcance = SHIP_RADIUS + 20.0f;
+                    if (dx * dx + dy * dy <= alcance * alcance)
+                    {
+                        mensagem_item = aplicar_item(itens[i].tipo, &lives, &score,
+                            &calor_arma, &superaquecida);
+                        itens[i].ativo = false;
+                        tempo_feedback_item = 180;
+                        audio_tocar(SOM_ACERTO);
                     }
                 }
 
@@ -2247,6 +2348,7 @@ int main(void)
                                                 // Nao levar tiros do combate normal para o chefe.
                                                 reset_projeteis(projeteis);
                                                 reset_projeteis_inimigos(projeteisInimigos);
+                                                reset_itens(itens);
                                                 inicializar_boss(&boss, fase_atual);
                                                 liberar_bitmap(&bitmap_Boss);
                                                 al_stop_timer(timer);
@@ -2476,6 +2578,8 @@ int main(void)
                 // Header HUD
                 al_draw_textf(font, red, 55, 55, 0, "VIDAS: %d", lives);
                 al_draw_textf(font, cyan, LARGURA - 55, 55, ALLEGRO_ALIGN_RIGHT, "PONTOS: %d", score);
+                if (tempo_feedback_item > 0)
+                    al_draw_text(font, al_map_rgb(255, 220, 100), 55, 215, 0, mensagem_item);
                 al_draw_text(font, white, LARGURA / 2, 65, ALLEGRO_ALIGN_CENTRE, "ASTROMATH");
                 const char* mensagem = question;
                 if (estado_combate == ENTRADA_BOSS)
@@ -2634,6 +2738,31 @@ int main(void)
                     }
                 }
 
+                // Vida = verde, resfriamento = azul e pontos = dourado.
+                for (int i = 0; i < MAX_ITENS; i++)
+                {
+                    if (!itens[i].ativo) continue;
+                    ALLEGRO_COLOR cor = itens[i].tipo == ITEM_VIDA
+                        ? al_map_rgb(75, 230, 110)
+                        : (itens[i].tipo == ITEM_RESFRIAMENTO
+                            ? al_map_rgb(70, 190, 255) : al_map_rgb(255, 210, 55));
+                    al_draw_filled_circle(itens[i].x, itens[i].y, 20.0f, cor);
+                    al_draw_circle(itens[i].x, itens[i].y, 20.0f, al_map_rgb(255, 255, 255), 2.0f);
+                    if (itens[i].tipo == ITEM_VIDA)
+                    {
+                        al_draw_line(itens[i].x - 9, itens[i].y, itens[i].x + 9, itens[i].y, al_map_rgb(15, 40, 35), 4);
+                        al_draw_line(itens[i].x, itens[i].y - 9, itens[i].x, itens[i].y + 9, al_map_rgb(15, 40, 35), 4);
+                    }
+                    else if (itens[i].tipo == ITEM_RESFRIAMENTO)
+                    {
+                        al_draw_line(itens[i].x - 9, itens[i].y, itens[i].x + 9, itens[i].y, al_map_rgb(15, 40, 60), 3);
+                        al_draw_line(itens[i].x, itens[i].y - 9, itens[i].x, itens[i].y + 9, al_map_rgb(15, 40, 60), 3);
+                        al_draw_line(itens[i].x - 7, itens[i].y - 7, itens[i].x + 7, itens[i].y + 7, al_map_rgb(15, 40, 60), 2);
+                    }
+                    else
+                        al_draw_filled_circle(itens[i].x, itens[i].y, 7, al_map_rgb(110, 70, 0));
+                }
+
                 // DESENHAR O JOGADOR
                 if (game_over || campanha_concluida || invulnerabilidade == 0 ||
                     (invulnerabilidade / 10) % 2 == 0)
@@ -2642,12 +2771,13 @@ int main(void)
                     {
                     int larguraFrame = al_get_bitmap_width(bitmap_Jogador) / FRAMES_SPRITE;
                     int alturaFrame = al_get_bitmap_height(bitmap_Jogador);
-                    al_draw_bitmap_region(
+                    al_draw_scaled_bitmap(
                         bitmap_Jogador,
                         frameAtual * larguraFrame, 0,
                         larguraFrame, alturaFrame,
-                        ship_x - (larguraFrame / 2),
-                        ship_y - (alturaFrame / 2),
+                        ship_x - 82.5f,
+                        ship_y - 110.0f,
+                        165.0f, 220.0f,
                         0
                     );
                     }
@@ -2655,8 +2785,6 @@ int main(void)
                         al_draw_filled_triangle(ship_x + 45, ship_y, ship_x - 35, ship_y - 30,
                             ship_x - 35, ship_y + 30, al_map_rgb(90, 210, 255));
 
-                    al_draw_text(font, white, ship_x, ship_y + 72,
-                        ALLEGRO_ALIGN_CENTRE, "NAVE");
                 }
 
                 // Desenhar inimigos, projeteis e efeitos.
