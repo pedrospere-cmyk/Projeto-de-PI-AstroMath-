@@ -18,6 +18,12 @@
     <ClCompile Include="..\PI\PI.c">
       <Filter>Arquivos de Origem</Filter>
     </ClCompile>
+    <ClCompile Include="..\PI\audio.c"><Filter>Arquivos de Origem</Filter></ClCompile>
+    <ClCompile Include="..\PI\ranking.c"><Filter>Arquivos de Origem</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\PI\audio.h"><Filter>Arquivos de Cabeçalho</Filter></ClInclude>
+    <ClInclude Include="..\PI\ranking.h"><Filter>Arquivos de Cabeçalho</Filter></ClInclude>
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />

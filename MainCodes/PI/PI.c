@@ -5,6 +5,8 @@
 #include <time.h>
 #include <math.h>
 #include <errno.h>
+#include "audio.h"
+#include "ranking.h"
 
 #include <allegro5/allegro.h>
 #include <allegro5/allegro_image.h>
@@ -60,6 +62,7 @@ typedef struct {
     float y;
     float raio;
     float velocidade;
+    bool especial;
 } Asteroid;
 
 typedef struct {
@@ -109,6 +112,8 @@ typedef struct {
     int cooldown;
     int tempo_vulneravel;
     int resposta_correta;
+    int fase;
+    float direcao_y;
     char desafio[128];
 
     bool ativo;
@@ -274,6 +279,7 @@ static void reset_asteroides(Asteroid asteroides[])
     {
         asteroides[i].x = 1300.0f + i * 450.0f;
         asteroides[i].y = random_between(420, 850);
+        asteroides[i].especial = random_between(1, 5) == 1;
     }
 }
 
@@ -687,16 +693,20 @@ static void reset_inimigos(Inimigo inimigos[])
 // CAMPANHA E QUESTOES
 // ============================
 
-static void inicializar_boss(Boss* boss)
+static void inicializar_boss(Boss* boss, int fase)
 {
+    if (fase < 1 || fase > MAX_FASES)
+        fase = 1;
     boss->x = LARGURA + RAIO_BOSS;
     boss->y = ALTURA / 2.0f;
 
     boss->velocidade = VELOCIDADE_BOSS;
     boss->raio = RAIO_BOSS;
 
-    boss->vida = VIDA_BOSS;
-    boss->vida_maxima = VIDA_BOSS;
+    boss->fase = fase;
+    boss->direcao_y = 1.0f;
+    boss->vida_maxima = VIDA_BOSS + (fase - 1) * 20;
+    boss->vida = boss->vida_maxima;
 
     boss->cooldown = COOLDOWN_BOSS;
     boss->tempo_vulneravel = 0;
@@ -731,6 +741,15 @@ static void atacar_boss(
     if (!boss->ativo)
         return;
 
+    // Alguns chefes patrulham na vertical durante a batalha.
+    if (boss->fase == 2 || boss->fase >= 4)
+    {
+        float velocidade_y = boss->fase == 2 ? 0.8f : (boss->fase == 4 ? 1.0f : 1.3f);
+        boss->y += boss->direcao_y * velocidade_y;
+        if (boss->y >= 800.0f) { boss->y = 800.0f; boss->direcao_y = -1.0f; }
+        if (boss->y <= 340.0f) { boss->y = 340.0f; boss->direcao_y = 1.0f; }
+    }
+
     if (boss->cooldown > 0)
     {
         boss->cooldown--;
@@ -746,11 +765,20 @@ static void atacar_boss(
             ship_y
         );
 
-        boss->cooldown = COOLDOWN_BOSS;
+        // A partir da terceira fase, tiros adicionais formam um leque.
+        if (boss->fase >= 3)
+            disparar_projetil_inimigo(projeteisInimigos, boss->x - boss->raio,
+                boss->y, ship_x, ship_y - 180.0f);
+        if (boss->fase >= 4)
+            disparar_projetil_inimigo(projeteisInimigos, boss->x - boss->raio,
+                boss->y, ship_x, ship_y + 180.0f);
+
+        boss->cooldown = COOLDOWN_BOSS - (boss->fase - 1) * 15;
     }
 }
 
-static void desenhar_boss(const Boss* boss, ALLEGRO_FONT* font)
+static void desenhar_boss(const Boss* boss, ALLEGRO_FONT* font,
+    ALLEGRO_BITMAP* sprite, int frame)
 {
     if (!boss->ativo)
         return;
@@ -758,25 +786,28 @@ static void desenhar_boss(const Boss* boss, ALLEGRO_FONT* font)
     float x = boss->x;
     float y = boss->y;
     float raio = boss->raio;
+    const char* nomes[MAX_FASES] = { "ORBITA", "COMETA", "NEBULOSA", "PULSAR", "SUPERNOVA" };
+    ALLEGRO_COLOR cores[MAX_FASES] = {
+        al_map_rgb(255, 80, 80), al_map_rgb(255, 180, 60),
+        al_map_rgb(190, 100, 255), al_map_rgb(70, 220, 200),
+        al_map_rgb(255, 100, 180)
+    };
+    int indice = boss->fase >= 1 && boss->fase <= MAX_FASES ? boss->fase - 1 : 0;
 
-    // Corpo principal do chefao
-    al_draw_filled_circle(
-        x, y, raio,
-        al_map_rgb(45, 55, 80)
-    );
-
-    // Borda metalica
-    al_draw_circle(
-        x, y, raio,
-        al_map_rgb(150, 170, 200),
-        4.0f
-    );
-
-    // Nucleo de energia
-    al_draw_filled_circle(
-        x, y, 30.0f,
-        al_map_rgb(255, 60, 60)
-    );
+    if (sprite)
+    {
+        int largura = al_get_bitmap_width(sprite) / FRAMES_SPRITE;
+        int altura = al_get_bitmap_height(sprite);
+        al_draw_scaled_bitmap(sprite, frame * largura, 0, largura, altura,
+            x - raio, y - raio, raio * 2.0f, raio * 2.0f, 0);
+    }
+    else
+    {
+        // Desenho alternativo quando a imagem nao estiver disponivel.
+        al_draw_filled_circle(x, y, raio, al_map_rgb(45, 55, 80));
+        al_draw_circle(x, y, raio, al_map_rgb(150, 170, 200), 4.0f);
+        al_draw_filled_circle(x, y, 30.0f, cores[indice]);
+    }
 
     // Escudo de protecao
     if (boss->escudo_ativo)
@@ -816,8 +847,8 @@ static void desenhar_boss(const Boss* boss, ALLEGRO_FONT* font)
         al_map_rgb(255, 255, 255),
         LARGURA / 2, 390,
         ALLEGRO_ALIGN_CENTRE,
-        "BOSS: %d / %d",
-        boss->vida, boss->vida_maxima
+        "%s: %d / %d",
+        nomes[indice], boss->vida, boss->vida_maxima
     );
     // Barra de tempo de vulnerabilidade
     if (!boss->escudo_ativo)
@@ -1290,6 +1321,23 @@ static void liberar_bitmap(ALLEGRO_BITMAP** bitmap)
     }
 }
 
+// Apenas o sprite do chefao atual fica carregado em memoria.
+static ALLEGRO_BITMAP* carregar_sprite_boss(int fase)
+{
+    char caminho[32];
+    ALLEGRO_BITMAP* sprite;
+    if (fase < 1 || fase > MAX_FASES) return NULL;
+    snprintf(caminho, sizeof(caminho), "boss%d.png", fase);
+    sprite = al_load_bitmap(caminho);
+    if (sprite && (al_get_bitmap_width(sprite) < FRAMES_SPRITE ||
+        al_get_bitmap_width(sprite) % FRAMES_SPRITE != 0 ||
+        al_get_bitmap_height(sprite) < 1))
+        liberar_bitmap(&sprite);
+    if (!sprite)
+        printf("AVISO: %s ausente ou invalido; usando chefao alternativo.\n", caminho);
+    return sprite;
+}
+
 // Carrega somente as texturas utilizadas durante a partida.
 static bool carregar_texturas_jogo(
     ALLEGRO_BITMAP** jogador,
@@ -1298,13 +1346,18 @@ static bool carregar_texturas_jogo(
 {
     *jogador = al_load_bitmap("jogador.png");
     if (!*jogador)
-    {
-        printf("ERRO: nao foi possivel carregar jogador.png!\n");
-        return false;
-    }
+        printf("AVISO: jogador.png ausente; usando desenho alternativo.\n");
 
     *asteroide = al_load_bitmap("asteroide.png");
     *inimigo = al_load_bitmap("inimigo.png");
+
+    // Sprites muito estreitos nao contem os quatro quadros esperados.
+    if (*jogador && al_get_bitmap_width(*jogador) < FRAMES_SPRITE)
+        liberar_bitmap(jogador);
+    if (*asteroide && al_get_bitmap_width(*asteroide) < FRAMES_SPRITE)
+        liberar_bitmap(asteroide);
+    if (*inimigo && al_get_bitmap_width(*inimigo) < FRAMES_SPRITE)
+        liberar_bitmap(inimigo);
 
     // Os asteroides e inimigos tem formas alternativas se faltar a imagem.
     if (!*asteroide)
@@ -1332,6 +1385,7 @@ int main(void)
     ALLEGRO_BITMAP* bitmap_Jogador = NULL; // <--- Spritesheet animada do jogador
     ALLEGRO_BITMAP* bitmap_Asteroide = NULL;
     ALLEGRO_BITMAP* bitmap_Inimigo = NULL;
+    ALLEGRO_BITMAP* bitmap_Boss = NULL;
     ALLEGRO_FONT* font = NULL;
 
     ALLEGRO_EVENT_QUEUE* fila = NULL;
@@ -1357,6 +1411,8 @@ int main(void)
 
     int frameAtualIni = 0;
     int contadorAnimacaoIni = 0;
+    int frameAtualBoss = 0;
+    int contadorAnimacaoBoss = 0;
 
     // Variaveis do Jogo (Fase)
     Particula particulas[MAX_PARTICULAS] = { 0 };
@@ -1371,6 +1427,7 @@ int main(void)
     int feedback_timer = 0;
     bool feedback_correto = false;
     bool computador_aberto = false;
+    bool pausado = false;
     bool mostrar_dica = false;
     bool erro_resposta_boss = false;
     int cooldown_tiro = 0;
@@ -1388,6 +1445,10 @@ int main(void)
     char scratchpad[64] = "";
     int scratch_length = 0;
     int score = 0, lives = 3;
+    Ranking ranking = { 0 };
+    ALLEGRO_PATH* caminho_ranking = NULL;
+    bool ranking_disponivel = false;
+    bool resultado_registrado = false;
 
     float ship_x = SHIP_NOSE_X;
     float ship_y = ALTURA / 2.0f;
@@ -1414,6 +1475,19 @@ int main(void)
         printf("Erro ao inicializar Allegro!\n");
         return -1;
     }
+
+    if (!audio_iniciar())
+        printf("AVISO: audio indisponivel; continuando sem som.\n");
+
+    al_set_app_name("AstroMath");
+    caminho_ranking = al_get_standard_path(ALLEGRO_USER_DATA_PATH);
+    if (caminho_ranking && al_make_directory(al_path_cstr(caminho_ranking, ALLEGRO_NATIVE_PATH_SEP)))
+    {
+        al_set_path_filename(caminho_ranking, "ranking.txt");
+        ranking_disponivel = ranking_carregar(&ranking, al_path_cstr(caminho_ranking, ALLEGRO_NATIVE_PATH_SEP));
+    }
+    if (!ranking_disponivel)
+        printf("AVISO: ranking indisponivel ou invalido.\n");
 
     if (!al_init_image_addon())
     {
@@ -1460,11 +1534,7 @@ int main(void)
     // Inicialmente apenas o menu e a fonte sao necessarios.
     bitmap_Tela1 = al_load_bitmap("menu.png");
     if (!bitmap_Tela1)
-    {
-        printf("ERRO: nao foi possivel carregar menu.png!\n");
-        al_destroy_display(janela);
-        return -1;
-    }
+        printf("AVISO: menu.png ausente; usando menu alternativo.\n");
 
     font = al_load_ttf_font("C:\\Windows\\Fonts\\arial.ttf", 36, 0);
     if (!font)
@@ -1590,8 +1660,14 @@ int main(void)
         if (telaAtual == JOGO) {
             if (evento.type == ALLEGRO_EVENT_KEY_DOWN) {
                 int key = evento.keyboard.keycode;
+                if (key == ALLEGRO_KEY_P && !game_over && !campanha_concluida)
+                {
+                    pausado = !pausado;
+                    memset(keys, 0, sizeof(keys));
+                    redesenhar = true;
+                }
                 // Nao acumular comandos de combate durante a transicao.
-                if (transicao_timer == 0 && estado_combate != ENTRADA_BOSS)
+                if (!pausado && transicao_timer == 0 && estado_combate != ENTRADA_BOSS)
                     keys[key] = true;
 
                 // Abrir ou fechar o computador de bordo
@@ -1637,6 +1713,7 @@ int main(void)
                 {
                     if (validar_resposta_boss(&boss, scratchpad))
                     {
+                        audio_tocar(SOM_ACERTO);
                         erro_resposta_boss = false;
                         boss.escudo_ativo = false;
 
@@ -1699,6 +1776,14 @@ int main(void)
         // TECLA ESC
         if (evento.type == ALLEGRO_EVENT_KEY_DOWN)
         {
+            if (telaAtual == CONFIGURACOES)
+            {
+                if (evento.keyboard.keycode == ALLEGRO_KEY_LEFT)
+                    audio_definir_volume(audio_obter_volume() - 0.1f);
+                if (evento.keyboard.keycode == ALLEGRO_KEY_RIGHT)
+                    audio_definir_volume(audio_obter_volume() + 0.1f);
+                redesenhar = true;
+            }
             if (evento.keyboard.keycode == ALLEGRO_KEY_ESCAPE)
             {
                 if (telaAtual != MENU)
@@ -1711,15 +1796,14 @@ int main(void)
                         bitmap_Tela1 = al_load_bitmap("menu.png");
                         al_start_timer(timer);
                         if (!bitmap_Tela1)
-                        {
-                            printf("ERRO: nao foi possivel recarregar menu.png!\n");
-                            continue;
-                        }
+                            printf("AVISO: usando menu alternativo.\n");
 
                         liberar_bitmap(&bitmap_Jogador);
                         liberar_bitmap(&bitmap_Asteroide);
                         liberar_bitmap(&bitmap_Inimigo);
+                        liberar_bitmap(&bitmap_Boss);
                         computador_aberto = false;
+                        pausado = false;
                         mostrar_dica = false;
                     }
                     telaAtual = MENU;
@@ -1735,6 +1819,10 @@ int main(void)
         // Reinicializacao compartilhada pelo botao Jogar e pela tecla R.
         if (reiniciar_partida)
         {
+            liberar_bitmap(&bitmap_Boss);
+            frameAtualBoss = 0;
+            contadorAnimacaoBoss = 0;
+            resultado_registrado = false;
             memset(&boss, 0, sizeof(boss));
             estado_combate = COMBATE_NORMAL;
             memset(keys, 0, sizeof(keys));
@@ -1765,6 +1853,7 @@ int main(void)
             feedback_timer = 0;
             feedback_correto = false;
             computador_aberto = false;
+            pausado = false;
             mostrar_dica = false;
             erro_resposta_boss = false;
             contador_spawn = 0;
@@ -1782,14 +1871,20 @@ int main(void)
         {
             redesenhar = true;
 
-            if (telaAtual == JOGO && transicao_timer > 0)
+            if (telaAtual == JOGO && !pausado && transicao_timer > 0)
             {
                 transicao_timer--;
             }
 
             // Atualizar animacao da nave (idle) a cada 8 ticks
 
-            if (telaAtual == JOGO && !computador_aberto && !campanha_concluida) {
+            if (telaAtual == JOGO && !pausado && !computador_aberto && !campanha_concluida) {
+
+                if (!game_over && boss.ativo && ++contadorAnimacaoBoss >= 8)
+                {
+                    frameAtualBoss = (frameAtualBoss + 1) % FRAMES_SPRITE;
+                    contadorAnimacaoBoss = 0;
+                }
 
                 atualizar_particulas(particulas);
                 atualizar_estrelas(estrelas, multiplicador_velocidade);
@@ -1824,7 +1919,7 @@ int main(void)
 
             // Durante a entrada, apenas o chefe se move; o combate fica suspenso.
             if (telaAtual == JOGO && !game_over && !campanha_concluida &&
-                !computador_aberto && transicao_timer == 0 && estado_combate == ENTRADA_BOSS)
+                !pausado && !computador_aberto && transicao_timer == 0 && estado_combate == ENTRADA_BOSS)
             {
                 if (atualizar_boss(&boss))
                 {
@@ -1833,7 +1928,7 @@ int main(void)
                 }
             }
             else if (telaAtual == JOGO && !game_over &&
-                !campanha_concluida && !computador_aberto && transicao_timer == 0)
+                !campanha_concluida && !pausado && !computador_aberto && transicao_timer == 0)
             {
                 if (estado_combate == COMBATE_NORMAL && !existem_inimigos_ativos(inimigos))
                 {
@@ -1993,6 +2088,7 @@ int main(void)
                 if (keys[ALLEGRO_KEY_SPACE] && cooldown_tiro == 0 && !superaquecida)
                 {
                     disparar_projetil(projeteis, ship_x + 50.0f, ship_y);
+                    audio_tocar(SOM_TIRO);
 
                     cooldown_tiro = COOLDOWN_TIRO;
 
@@ -2016,6 +2112,7 @@ int main(void)
                     {
                         asteroides[i].x = LARGURA + asteroides[i].raio;
                         asteroides[i].y = random_between(420, 850);
+                        asteroides[i].especial = random_between(1, 5) == 1;
                     }
                 }
                 // Colisao com todos os asteroides
@@ -2034,6 +2131,8 @@ int main(void)
                             if (dx * dx + dy * dy <= raio * raio)
                             {
                                 projeteis[i].ativo = false;
+                                if (asteroides[j].especial)
+                                    score += 50;
 
                                 criar_explosao(particulas,
                                     asteroides[j].x,
@@ -2041,7 +2140,56 @@ int main(void)
 
                                 asteroides[j].x = LARGURA + asteroides[j].raio;
                                 asteroides[j].y = random_between(420, 850);
+                                asteroides[j].especial = random_between(1, 5) == 1;
 
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                // O escudo bloqueia disparos; sem ele, o chefao recebe dano.
+                if (estado_combate == COMBATE_BOSS && boss.ativo)
+                {
+                    for (int i = 0; i < MAX_PROJETEIS; i++)
+                    {
+                        if (!projeteis[i].ativo) continue;
+                        float dx = projeteis[i].x - boss.x;
+                        float dy = projeteis[i].y - boss.y;
+                        float raio = boss.raio + (boss.escudo_ativo ? 15.0f : 0.0f);
+                        if (dx * dx + dy * dy > raio * raio) continue;
+
+                        projeteis[i].ativo = false;
+                        if (!boss.escudo_ativo)
+                        {
+                            boss.vida -= 10;
+                            audio_tocar(SOM_IMPACTO);
+                            criar_explosao(particulas, projeteis[i].x, projeteis[i].y);
+                            if (boss.vida <= 0)
+                            {
+                                boss.vida = 0;
+                                boss.ativo = false;
+                                liberar_bitmap(&bitmap_Boss);
+                                score += 500;
+                                reset_projeteis(projeteis);
+                                reset_projeteis_inimigos(projeteisInimigos);
+                                if (fase_atual == MAX_FASES)
+                                {
+                                    campanha_concluida = true;
+                                    audio_tocar(SOM_VITORIA);
+                                }
+                                else
+                                {
+                                    fase_atual++;
+                                    acertos_fase = 0;
+                                    estado_combate = COMBATE_NORMAL;
+                                    transicao_timer = TEMPO_TRANSICAO;
+                                    contador_spawn = 0;
+                                    reset_inimigos(inimigos);
+                                    reset_asteroides(asteroides);
+                                    new_question(question, fase_atual, inimigos);
+                                }
+                                memset(keys, 0, sizeof(keys));
                                 break;
                             }
                         }
@@ -2080,6 +2228,7 @@ int main(void)
                                         if (inimigos[j].resposta_correta)
                                         {
                                             score += 100;
+                                            audio_tocar(SOM_ACERTO);
                                             bool objetivo_concluido = registrar_acerto(&acertos_fase);
 
                                             feedback_timer = 180;
@@ -2098,7 +2247,13 @@ int main(void)
                                                 // Nao levar tiros do combate normal para o chefe.
                                                 reset_projeteis(projeteis);
                                                 reset_projeteis_inimigos(projeteisInimigos);
-                                                inicializar_boss(&boss);
+                                                inicializar_boss(&boss, fase_atual);
+                                                liberar_bitmap(&bitmap_Boss);
+                                                al_stop_timer(timer);
+                                                bitmap_Boss = carregar_sprite_boss(fase_atual);
+                                                al_start_timer(timer);
+                                                frameAtualBoss = 0;
+                                                contadorAnimacaoBoss = 0;
                                                 gerar_desafio_boss(&boss, fase_atual);
                                                 estado_combate = ENTRADA_BOSS;
                                                 memset(keys, 0, sizeof(keys));
@@ -2113,6 +2268,7 @@ int main(void)
                                         else
                                         {
                                             score -= PENALIDADE_ERRO;
+                                            audio_tocar(SOM_ERRO);
                                             feedback_timer = 180;
                                             feedback_correto = false;
                                             avancou_fase = false;
@@ -2146,6 +2302,7 @@ int main(void)
                         distanciaX * distanciaX + distanciaY * distanciaY <= raio * raio)
                     {
                         lives--;
+                        audio_tocar(SOM_IMPACTO);
 
                         invulnerabilidade = INVULNERABILITY_TIME;
 
@@ -2156,6 +2313,7 @@ int main(void)
 
                         asteroides[i].x = LARGURA + asteroides[i].raio;
                         asteroides[i].y = random_between(420, 850);
+                        asteroides[i].especial = random_between(1, 5) == 1;
 
                         if (lives <= 0)
                         {
@@ -2185,6 +2343,7 @@ int main(void)
                             if (invulnerabilidade == 0 && !game_over)
                             {
                                 lives--;
+                                audio_tocar(SOM_IMPACTO);
 
                                 invulnerabilidade = INVULNERABILITY_TIME;
 
@@ -2220,6 +2379,7 @@ int main(void)
                             dx * dx + dy * dy <= raio * raio)
                         {
                             lives--;
+                            audio_tocar(SOM_IMPACTO);
 
                             invulnerabilidade = INVULNERABILITY_TIME;
 
@@ -2250,6 +2410,17 @@ int main(void)
         // RENDERIZACAO
         // =================================
 
+        if ((game_over || campanha_concluida) && !resultado_registrado)
+        {
+            resultado_registrado = true;
+            if (ranking_disponivel && !ranking_registrar(&ranking,
+                al_path_cstr(caminho_ranking, ALLEGRO_NATIVE_PATH_SEP), score))
+            {
+                ranking_disponivel = false;
+                printf("AVISO: nao foi possivel salvar o ranking.\n");
+            }
+        }
+
         if (redesenhar && al_is_event_queue_empty(fila))
         {
             redesenhar = false;
@@ -2260,7 +2431,7 @@ int main(void)
 
             if (telaAtual == MENU)
             {
-                al_draw_scaled_bitmap(
+                if (bitmap_Tela1) al_draw_scaled_bitmap(
                     bitmap_Tela1,
                     0, 0,
                     al_get_bitmap_width(bitmap_Tela1),
@@ -2269,6 +2440,15 @@ int main(void)
                     LARGURA, ALTURA,
                     0
                 );
+                else
+                {
+                    al_clear_to_color(al_map_rgb(8, 16, 40));
+                    al_draw_text(font, al_map_rgb(100, 220, 255), LARGURA / 2, 300, ALLEGRO_ALIGN_CENTRE, "ASTROMATH");
+                    al_draw_text(font, al_map_rgb(255, 255, 255), LARGURA / 2, 530, ALLEGRO_ALIGN_CENTRE, "JOGAR");
+                    al_draw_text(font, al_map_rgb(255, 255, 255), LARGURA / 2, 630, ALLEGRO_ALIGN_CENTRE, "CONFIGURACOES");
+                    al_draw_text(font, al_map_rgb(255, 255, 255), LARGURA / 2, 730, ALLEGRO_ALIGN_CENTRE, "RANKING");
+                    al_draw_text(font, al_map_rgb(255, 255, 255), LARGURA / 2, 830, ALLEGRO_ALIGN_CENTRE, "SAIR");
+                }
 
                 if (mouseX >= 650 && mouseX <= 1270 && mouseY >= 500 && mouseY <= 610)
                     al_draw_filled_rectangle(650, 500, 1270, 610, al_map_rgba(50, 120, 255, 45));
@@ -2418,6 +2598,9 @@ int main(void)
                     ? quantidade_asteroides(fase_atual) : 0;
                 for (int i = 0; i < quantidade_visivel; ++i)
                 {
+                    if (asteroides[i].especial)
+                        al_draw_circle(asteroides[i].x, asteroides[i].y,
+                            asteroides[i].raio + 8, al_map_rgb(255, 205, 60), 4);
                     if (bitmap_Asteroide)
                     {
                         int larguraFrameAst =
@@ -2452,12 +2635,13 @@ int main(void)
                 }
 
                 // DESENHAR O JOGADOR
-                int larguraFrame = al_get_bitmap_width(bitmap_Jogador) / FRAMES_SPRITE;
-                int alturaFrame = al_get_bitmap_height(bitmap_Jogador);
-
                 if (game_over || campanha_concluida || invulnerabilidade == 0 ||
                     (invulnerabilidade / 10) % 2 == 0)
                 {
+                    if (bitmap_Jogador)
+                    {
+                    int larguraFrame = al_get_bitmap_width(bitmap_Jogador) / FRAMES_SPRITE;
+                    int alturaFrame = al_get_bitmap_height(bitmap_Jogador);
                     al_draw_bitmap_region(
                         bitmap_Jogador,
                         frameAtual * larguraFrame, 0,
@@ -2466,6 +2650,10 @@ int main(void)
                         ship_y - (alturaFrame / 2),
                         0
                     );
+                    }
+                    else
+                        al_draw_filled_triangle(ship_x + 45, ship_y, ship_x - 35, ship_y - 30,
+                            ship_x - 35, ship_y + 30, al_map_rgb(90, 210, 255));
 
                     al_draw_text(font, white, ship_x, ship_y + 72,
                         ALLEGRO_ALIGN_CENTRE, "NAVE");
@@ -2475,7 +2663,7 @@ int main(void)
                 if (estado_combate == COMBATE_NORMAL)
                     desenhar_inimigos(inimigos, bitmap_Inimigo, frameAtualIni, font);
                 else
-                    desenhar_boss(&boss, font);
+                    desenhar_boss(&boss, font, bitmap_Boss, frameAtualBoss);
                 desenhar_projeteis(projeteis);
                 desenhar_projeteis_inimigos(projeteisInimigos);
                 desenhar_particulas(particulas);
@@ -2498,6 +2686,9 @@ int main(void)
                         estado_combate == COMBATE_BOSS && boss.escudo_ativo,
                         erro_resposta_boss
                     );
+                    if (pausado)
+                        al_draw_text(font, cyan, LARGURA / 2, 925,
+                            ALLEGRO_ALIGN_CENTRE, "PAUSADO - P PARA CONTINUAR");
                 }
 
                 // Tela de transicao entre fases
@@ -2579,7 +2770,17 @@ int main(void)
                 }
 
 
-                // Resultado da campanha (chefes serao adicionados na etapa 15).
+                if (pausado && !computador_aberto && !game_over && !campanha_concluida)
+                {
+                    al_draw_filled_rounded_rectangle(610, 470, 1310, 620,
+                        20, 20, al_map_rgb(12, 25, 42));
+                    al_draw_text(font, cyan, LARGURA / 2, 495,
+                        ALLEGRO_ALIGN_CENTRE, "JOGO PAUSADO");
+                    al_draw_text(font, white, LARGURA / 2, 550,
+                        ALLEGRO_ALIGN_CENTRE, "P - CONTINUAR | ESC - MENU");
+                }
+
+                // Resultado da campanha.
                 if (campanha_concluida)
                 {
                     al_draw_filled_rounded_rectangle(410, 350, 1510, 690,
@@ -2606,7 +2807,7 @@ int main(void)
             else if (telaAtual == CONFIGURACOES)
             {
                 al_clear_to_color(al_map_rgb(0, 0, 30));
-                al_draw_text(font, al_map_rgb(255, 255, 255), LARGURA / 2, ALTURA / 2 - 30, ALLEGRO_ALIGN_CENTRE, "TELA DE CONFIGURACOES");
+                al_draw_textf(font, al_map_rgb(255, 255, 255), LARGURA / 2, ALTURA / 2 - 30, ALLEGRO_ALIGN_CENTRE, "VOLUME: %d%%  (SETAS ESQUERDA / DIREITA)", (int)(audio_obter_volume() * 100 + 0.5f));
                 al_draw_text(font, al_map_rgb(150, 150, 150), LARGURA / 2, ALTURA / 2 + 30, ALLEGRO_ALIGN_CENTRE, "Pressione ESC para voltar ao menu");
             }
 
@@ -2614,8 +2815,14 @@ int main(void)
             else if (telaAtual == RANKING)
             {
                 al_clear_to_color(al_map_rgb(0, 0, 30));
-                al_draw_text(font, al_map_rgb(255, 255, 255), LARGURA / 2, ALTURA / 2 - 30, ALLEGRO_ALIGN_CENTRE, "TELA DE RANKING");
-                al_draw_text(font, al_map_rgb(150, 150, 150), LARGURA / 2, ALTURA / 2 + 30, ALLEGRO_ALIGN_CENTRE, "Pressione ESC para voltar ao menu");
+                al_draw_text(font, al_map_rgb(255, 255, 255), LARGURA / 2, 130, ALLEGRO_ALIGN_CENTRE, "RANKING - MELHORES PONTUACOES");
+                if (!ranking_disponivel)
+                    al_draw_text(font, al_map_rgb(255, 130, 100), LARGURA / 2, 220, ALLEGRO_ALIGN_CENTRE, "Ranking indisponivel");
+                else if (ranking.quantidade == 0)
+                    al_draw_text(font, al_map_rgb(180, 180, 200), LARGURA / 2, 220, ALLEGRO_ALIGN_CENTRE, "Nenhuma partida registrada");
+                for (int i = 0; i < ranking.quantidade; i++)
+                    al_draw_textf(font, al_map_rgb(255, 255, 255), LARGURA / 2, 220 + 50 * i, ALLEGRO_ALIGN_CENTRE, "%d.  %d pontos", i + 1, ranking.pontos[i]);
+                al_draw_text(font, al_map_rgb(150, 150, 150), LARGURA / 2, 900, ALLEGRO_ALIGN_CENTRE, "Pressione ESC para voltar ao menu");
             }
 
             al_flip_display();
@@ -2640,9 +2847,12 @@ int main(void)
     // LIBERAR MEMORIA
     // ============================
 
+    audio_encerrar();
+    if (caminho_ranking) al_destroy_path(caminho_ranking);
     liberar_bitmap(&bitmap_Tela1);
     liberar_bitmap(&bitmap_Asteroide);
     liberar_bitmap(&bitmap_Inimigo);
+    liberar_bitmap(&bitmap_Boss);
     liberar_bitmap(&bitmap_Jogador);
     if (font) al_destroy_font(font);
 

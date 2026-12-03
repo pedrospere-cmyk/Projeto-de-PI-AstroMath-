@@ -167,9 +167,15 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="..\PI\PI.c" />
+    <ClCompile Include="..\PI\audio.c" />
+    <ClCompile Include="..\PI\ranking.c" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\PI\audio.h" />
+    <ClInclude Include="..\PI\ranking.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
