@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include <math.h>
+#include <errno.h>
 
 #include <allegro5/allegro.h>
 #include <allegro5/allegro_image.h>
@@ -42,6 +43,11 @@
 #define LIMITE_RESFRIAMENTO 30.0f
 #define MAX_NIVEL 5
 #define MAX_FASES 5
+#define VIDA_BOSS 100
+#define RAIO_BOSS 100.0f
+#define VELOCIDADE_BOSS 1.5f
+#define TEMPO_VULNERAVEL 300
+#define COOLDOWN_BOSS 180
 #define ACERTOS_POR_FASE 5
 #define TEMPO_TRANSICAO 180
 #define PONTOS_POR_NIVEL 500
@@ -92,6 +98,30 @@ typedef struct {
     bool ativo;
 } Inimigo;
 
+typedef struct {
+    float x;
+    float y;
+    float velocidade;
+    float raio;
+
+    int vida;
+    int vida_maxima;
+    int cooldown;
+    int tempo_vulneravel;
+    int resposta_correta;
+    char desafio[128];
+
+    bool ativo;
+    bool escudo_ativo;
+
+} Boss;
+
+typedef enum {
+    COMBATE_NORMAL,
+    ENTRADA_BOSS,
+    COMBATE_BOSS
+
+} EstadoCombate;
 
 typedef struct {
     float x;
@@ -657,6 +687,169 @@ static void reset_inimigos(Inimigo inimigos[])
 // CAMPANHA E QUESTOES
 // ============================
 
+static void inicializar_boss(Boss* boss)
+{
+    boss->x = LARGURA + RAIO_BOSS;
+    boss->y = ALTURA / 2.0f;
+
+    boss->velocidade = VELOCIDADE_BOSS;
+    boss->raio = RAIO_BOSS;
+
+    boss->vida = VIDA_BOSS;
+    boss->vida_maxima = VIDA_BOSS;
+
+    boss->cooldown = COOLDOWN_BOSS;
+    boss->tempo_vulneravel = 0;
+
+    boss->escudo_ativo = true;
+    boss->ativo = true;
+}
+
+// Move o chefe ate o destino e informa quando a entrada terminou.
+static bool atualizar_boss(Boss* boss)
+{
+    if (!boss->ativo)
+        return false;
+
+    const float destino_x = LARGURA - 300.0f;
+    if (boss->x > destino_x)
+    {
+        boss->x -= boss->velocidade;
+        if (boss->x < destino_x)
+            boss->x = destino_x;
+    }
+
+    return boss->x <= destino_x;
+}
+
+static void atacar_boss(
+    Boss* boss,
+    ProjetilInimigo projeteisInimigos[],
+    float ship_x,
+    float ship_y)
+{
+    if (!boss->ativo)
+        return;
+
+    if (boss->cooldown > 0)
+    {
+        boss->cooldown--;
+    }
+
+    if (boss->cooldown <= 0)
+    {
+        disparar_projetil_inimigo(
+            projeteisInimigos,
+            boss->x - boss->raio,
+            boss->y,
+            ship_x,
+            ship_y
+        );
+
+        boss->cooldown = COOLDOWN_BOSS;
+    }
+}
+
+static void desenhar_boss(const Boss* boss, ALLEGRO_FONT* font)
+{
+    if (!boss->ativo)
+        return;
+
+    float x = boss->x;
+    float y = boss->y;
+    float raio = boss->raio;
+
+    // Corpo principal do chefao
+    al_draw_filled_circle(
+        x, y, raio,
+        al_map_rgb(45, 55, 80)
+    );
+
+    // Borda metalica
+    al_draw_circle(
+        x, y, raio,
+        al_map_rgb(150, 170, 200),
+        4.0f
+    );
+
+    // Nucleo de energia
+    al_draw_filled_circle(
+        x, y, 30.0f,
+        al_map_rgb(255, 60, 60)
+    );
+
+    // Escudo de protecao
+    if (boss->escudo_ativo)
+    {
+        al_draw_circle(
+            x, y, raio + 15.0f,
+            al_map_rgb(70, 220, 255),
+            5.0f
+        );
+    }
+
+    // Proporcao da vida restante
+    float proporcao_vida = 0.0f;
+
+    if (boss->vida_maxima > 0)
+    {
+        proporcao_vida =
+            (float)boss->vida / boss->vida_maxima;
+    }
+
+    // Fundo da barra de vida
+    al_draw_filled_rectangle(
+        560, 360, 1360, 380,
+        al_map_rgb(60, 20, 30)
+    );
+
+    // Vida restante
+    al_draw_filled_rectangle(
+        560, 360,
+        560 + 800.0f * proporcao_vida, 380,
+        al_map_rgb(255, 60, 60)
+    );
+
+    // Texto da vida
+    al_draw_textf(
+        font,
+        al_map_rgb(255, 255, 255),
+        LARGURA / 2, 390,
+        ALLEGRO_ALIGN_CENTRE,
+        "BOSS: %d / %d",
+        boss->vida, boss->vida_maxima
+    );
+    // Barra de tempo de vulnerabilidade
+    if (!boss->escudo_ativo)
+    {
+        float proporcao_tempo =
+            (float)boss->tempo_vulneravel / TEMPO_VULNERAVEL;
+
+        // Fundo da barra
+        al_draw_filled_rectangle(
+            660, 445, 1260, 460,
+            al_map_rgb(45, 45, 60)
+        );
+
+        // Tempo restante
+        al_draw_filled_rectangle(
+            660, 445,
+            660 + 600.0f * proporcao_tempo, 460,
+            al_map_rgb(255, 190, 40)
+        );
+
+        // Contagem regressiva
+        al_draw_textf(
+            font,
+            al_map_rgb(255, 190, 40),
+            LARGURA / 2, 470,
+            ALLEGRO_ALIGN_CENTRE,
+            "VULNERAVEL: %.1f s",
+            boss->tempo_vulneravel / 60.0f
+        );
+    }
+}
+
 static int quantidade_asteroides(int fase)
 {
     switch (fase)
@@ -754,6 +947,61 @@ static int question_result(char question[128], int fase)
     }
 }
 
+static void gerar_desafio_boss(Boss* boss, int fase)
+{
+    boss->resposta_correta =
+        question_result(boss->desafio, fase);
+}
+
+static bool validar_resposta_boss(
+    const Boss* boss,
+    const char* resposta)
+{
+    char* fim;
+
+    if (boss->desafio[0] == '\0')
+        return false;
+
+    errno = 0;
+    long valor = strtol(resposta, &fim, 10);
+
+    // Verificar se algum numero foi encontrado
+    if (fim == resposta || errno == ERANGE)
+        return false;
+
+    // Ignorar espacos no final
+    while (*fim == ' ')
+        fim++;
+
+    // Rejeitar caracteres invalidos
+    if (*fim != '\0')
+        return false;
+
+    return valor == boss->resposta_correta;
+}
+
+static bool atualizar_escudo_boss(Boss* boss, int fase)
+{
+    if (!boss->ativo || boss->escudo_ativo)
+        return false;
+
+    if (boss->tempo_vulneravel > 0)
+    {
+        boss->tempo_vulneravel--;
+    }
+
+    if (boss->tempo_vulneravel == 0)
+    {
+        boss->escudo_ativo = true;
+
+        gerar_desafio_boss(boss, fase);
+
+        return true;
+    }
+
+    return false;
+}
+
 // As alternativas ficam diretamente nas naves; nao existe vetor duplicado.
 static void new_question(char question[128], int fase, Inimigo inimigos[])
 {
@@ -787,23 +1035,16 @@ static void new_question(char question[128], int fase, Inimigo inimigos[])
     }
 }
 
-// Retorna true somente quando a ultima fase foi concluida.
-static bool registrar_acerto(int* fase, int* acertos)
+// Retorna true quando o objetivo de acertos da fase foi atingido.
+static bool registrar_acerto(int* acertos)
 {
     if (*acertos < ACERTOS_POR_FASE)
+    {
         (*acertos)++;
+    }
 
-    if (*acertos < ACERTOS_POR_FASE)
-        return false;
-
-    if (*fase >= MAX_FASES)
-        return true;
-
-    (*fase)++;
-    *acertos = 0;
-    return false;
+    return *acertos == ACERTOS_POR_FASE;
 }
-
 static const char* obter_dica(const char* question, int fase)
 {
     switch (fase)
@@ -834,7 +1075,9 @@ static void desenhar_computador_bordo(
     int nivel,
     float calor_arma,
     bool mostrar_dica,
-    int fase_atual)
+    int fase_atual,
+    bool desafio_boss,
+    bool erro_resposta_boss)
 {
     ALLEGRO_COLOR cyan = al_map_rgb(70, 220, 255);
     ALLEGRO_COLOR white = al_map_rgb(240, 245, 255);
@@ -903,8 +1146,15 @@ static void desenhar_computador_bordo(
     al_draw_text(
         font, cyan,
         410, 425, 0,
-        "TERMINAL DE CALCULOS"
+        desafio_boss ? "DIGITE O RESULTADO FINAL" : "TERMINAL DE CALCULOS"
     );
+
+    if (desafio_boss && erro_resposta_boss)
+    {
+        al_draw_text(font, al_map_rgb(255, 80, 90),
+            LARGURA / 2, 465, ALLEGRO_ALIGN_CENTRE,
+            "RESPOSTA INCORRETA. TENTE NOVAMENTE!");
+    }
 
     // Mostrar os calculos digitados
     const char* texto_visivel = scratchpad;
@@ -940,6 +1190,7 @@ static void desenhar_computador_bordo(
         font, white,
         LARGURA / 2, 600,
         ALLEGRO_ALIGN_CENTRE,
+        desafio_boss ? "ENTER - RESPONDER | C - LIMPAR | H - DICA" :
         "BACKSPACE - APAGAR | C - LIMPAR | H - DICA"
     );
 
@@ -1112,12 +1363,16 @@ int main(void)
     Estrela estrelas[MAX_ESTRELAS] = { 0 };
     Projetil projeteis[MAX_PROJETEIS] = { 0 };
     Inimigo inimigos[MAX_INIMIGOS] = { 0 };
+    Boss boss = { 0 };
+    EstadoCombate estado_combate = COMBATE_NORMAL;
     ProjetilInimigo projeteisInimigos[MAX_PROJETEIS_INIMIGOS] = { 0 };
     int contador_spawn = 0;
+
     int feedback_timer = 0;
     bool feedback_correto = false;
     bool computador_aberto = false;
     bool mostrar_dica = false;
+    bool erro_resposta_boss = false;
     int cooldown_tiro = 0;
     float calor_arma = 0.0f;
     bool superaquecida = false;
@@ -1336,14 +1591,16 @@ int main(void)
             if (evento.type == ALLEGRO_EVENT_KEY_DOWN) {
                 int key = evento.keyboard.keycode;
                 // Nao acumular comandos de combate durante a transicao.
-                if (transicao_timer == 0)
+                if (transicao_timer == 0 && estado_combate != ENTRADA_BOSS)
                     keys[key] = true;
 
                 // Abrir ou fechar o computador de bordo
-                if (key == ALLEGRO_KEY_TAB && !game_over && !campanha_concluida && transicao_timer == 0)
+                if (key == ALLEGRO_KEY_TAB && !game_over && !campanha_concluida &&
+                    transicao_timer == 0 && estado_combate != ENTRADA_BOSS)
                 {
                     computador_aberto = !computador_aberto;
                     mostrar_dica = false;
+                    erro_resposta_boss = false;
                     memset(keys, 0, sizeof(keys));
                     redesenhar = true;
 
@@ -1372,8 +1629,38 @@ int main(void)
                 int key = evento.keyboard.keycode;
                 int character = evento.keyboard.unichar;
 
+                // Validar resposta do desafio do chefao
+                if ((key == ALLEGRO_KEY_ENTER || key == ALLEGRO_KEY_PAD_ENTER) &&
+                    estado_combate == COMBATE_BOSS &&
+                    boss.ativo &&
+                    boss.escudo_ativo)
+                {
+                    if (validar_resposta_boss(&boss, scratchpad))
+                    {
+                        erro_resposta_boss = false;
+                        boss.escudo_ativo = false;
+
+                        boss.tempo_vulneravel = TEMPO_VULNERAVEL;
+
+                        computador_aberto = false;
+                        mostrar_dica = false;
+
+                        memset(keys, 0, sizeof(keys));
+
+                        printf("ESCUDO DESATIVADO!\n");
+                    }
+                    else
+                    {
+                        erro_resposta_boss = true;
+                        printf("RESPOSTA INCORRETA!\n");
+                    }
+
+                    scratch_length = 0;
+                    scratchpad[0] = '\0';
+                }
+
                 // Apagar o ultimo caractere
-                if (key == ALLEGRO_KEY_BACKSPACE)
+                else if (key == ALLEGRO_KEY_BACKSPACE)
                 {
                     if (scratch_length > 0)
                     {
@@ -1448,6 +1735,8 @@ int main(void)
         // Reinicializacao compartilhada pelo botao Jogar e pela tecla R.
         if (reiniciar_partida)
         {
+            memset(&boss, 0, sizeof(boss));
+            estado_combate = COMBATE_NORMAL;
             memset(keys, 0, sizeof(keys));
 
             score = 0;
@@ -1477,6 +1766,7 @@ int main(void)
             feedback_correto = false;
             computador_aberto = false;
             mostrar_dica = false;
+            erro_resposta_boss = false;
             contador_spawn = 0;
             cooldown_tiro = 0;
             calor_arma = 0.0f;
@@ -1487,7 +1777,6 @@ int main(void)
             new_question(question, fase_atual, inimigos);
             redesenhar = true;
         }
-
         // Atualizacao do timer
         if (evento.type == ALLEGRO_EVENT_TIMER)
         {
@@ -1504,7 +1793,7 @@ int main(void)
 
                 atualizar_particulas(particulas);
                 atualizar_estrelas(estrelas, multiplicador_velocidade);
-                if (transicao_timer == 0)
+                if (transicao_timer == 0 && !game_over && estado_combate != ENTRADA_BOSS)
                 {
                     atualizar_projeteis(projeteis);
                     atualizar_projeteis_inimigos(projeteisInimigos);
@@ -1533,10 +1822,20 @@ int main(void)
                 }
             }
 
-            if (telaAtual == JOGO && !game_over &&
+            // Durante a entrada, apenas o chefe se move; o combate fica suspenso.
+            if (telaAtual == JOGO && !game_over && !campanha_concluida &&
+                !computador_aberto && transicao_timer == 0 && estado_combate == ENTRADA_BOSS)
+            {
+                if (atualizar_boss(&boss))
+                {
+                    estado_combate = COMBATE_BOSS;
+                    memset(keys, 0, sizeof(keys));
+                }
+            }
+            else if (telaAtual == JOGO && !game_over &&
                 !campanha_concluida && !computador_aberto && transicao_timer == 0)
             {
-                if (!existem_inimigos_ativos(inimigos))
+                if (estado_combate == COMBATE_NORMAL && !existem_inimigos_ativos(inimigos))
                 {
                     contador_spawn++;
 
@@ -1552,6 +1851,29 @@ int main(void)
                 }
 
                 atualizar_inimigos(inimigos, multiplicador_velocidade);
+
+                // Ataques e escudo do chefao
+                if (estado_combate == COMBATE_BOSS)
+                {
+                    atacar_boss(
+                        &boss,
+                        projeteisInimigos,
+                        ship_x,
+                        ship_y
+                    );
+
+                    // Atualizar o escudo
+                    if (atualizar_escudo_boss(&boss, fase_atual))
+                    {
+                        scratch_length = 0;
+                        scratchpad[0] = '\0';
+
+                        mostrar_dica = false;
+                        erro_resposta_boss = false;
+
+                        printf("ESCUDO REGENERADO!\n");
+                    }
+                }
 
                 // Sistema de disparos dos inimigos
                 for (int i = 0; i < MAX_INIMIGOS; i++)
@@ -1684,7 +2006,8 @@ int main(void)
                 }
 
                 // Movimentacao do asteroide
-                int asteroides_ativos = quantidade_asteroides(fase_atual);
+                int asteroides_ativos = estado_combate == COMBATE_NORMAL
+                    ? quantidade_asteroides(fase_atual) : 0;
                 for (int i = 0; i < asteroides_ativos; ++i)
                 {
                     asteroides[i].x -= asteroides[i].velocidade * multiplicador_velocidade;
@@ -1701,7 +2024,7 @@ int main(void)
                 {
                     if (projeteis[i].ativo)
                     {
-                        for (int j = 0; j < MAX_ASTEROIDES; j++)
+                        for (int j = 0; j < asteroides_ativos; j++)
                         {
                             float dx = projeteis[i].x - asteroides[j].x;
                             float dy = projeteis[i].y - asteroides[j].y;
@@ -1725,8 +2048,8 @@ int main(void)
                     }
                 }
 
-                // Colisao dos projeteis com os inimigos
-                for (int i = 0; i < MAX_PROJETEIS; i++)
+                // Colisao dos projeteis com os inimigos comuns
+                for (int i = 0; i < MAX_PROJETEIS && estado_combate == COMBATE_NORMAL; i++)
                 {
                     if (projeteis[i].ativo)
                     {
@@ -1757,37 +2080,35 @@ int main(void)
                                         if (inimigos[j].resposta_correta)
                                         {
                                             score += 100;
-                                            int fase_anterior = fase_atual;
-                                            campanha_concluida =
-                                                registrar_acerto(&fase_atual, &acertos_fase);
-                                            avancou_fase = (fase_atual != fase_anterior);
-                                            // Iniciar a transicao entre fases
-                                            if (avancou_fase)
-                                            {
-                                                transicao_timer = TEMPO_TRANSICAO;
-                                                memset(keys, 0, sizeof(keys));
-                                            }
+                                            bool objetivo_concluido = registrar_acerto(&acertos_fase);
 
                                             feedback_timer = 180;
                                             feedback_correto = true;
+                                            avancou_fase = false;
 
                                             printf("RESPOSTA CORRETA! Pontos: %d\n", score);
-
                                             reset_inimigos(inimigos);
                                             contador_spawn = 0;
                                             scratch_length = 0;
                                             scratchpad[0] = '\0';
                                             mostrar_dica = false;
 
-                                            // Nao transportar tiros de uma fase para outra.
-                                            if (avancou_fase || campanha_concluida)
+                                            if (objetivo_concluido)
                                             {
+                                                // Nao levar tiros do combate normal para o chefe.
                                                 reset_projeteis(projeteis);
                                                 reset_projeteis_inimigos(projeteisInimigos);
+                                                inicializar_boss(&boss);
+                                                gerar_desafio_boss(&boss, fase_atual);
+                                                estado_combate = ENTRADA_BOSS;
+                                                memset(keys, 0, sizeof(keys));
+                                                feedback_timer = 0;
+                                                printf("CHEFAO DESBLOQUEADO!\n");
                                             }
-
-                                            if (!campanha_concluida)
+                                            else
+                                            {
                                                 new_question(question, fase_atual, inimigos);
+                                            }
                                         }
                                         else
                                         {
@@ -1813,7 +2134,8 @@ int main(void)
                     }
                 }
 
-                for (int i = 0; i < MAX_ASTEROIDES && !campanha_concluida && transicao_timer == 0; i++)
+                for (int i = 0; i < asteroides_ativos && estado_combate == COMBATE_NORMAL &&
+                    !game_over && !campanha_concluida && transicao_timer == 0; i++)
                 {
                     float distanciaX = asteroides[i].x - ship_x;
                     float distanciaY = asteroides[i].y - ship_y;
@@ -1846,7 +2168,8 @@ int main(void)
 
                 // Colisao dos projeteis inimigos com o jogador
                 for (int i = 0; i < MAX_PROJETEIS_INIMIGOS &&
-                    !game_over && !campanha_concluida && transicao_timer == 0; i++)
+                    !game_over && !campanha_concluida && transicao_timer == 0 &&
+                    estado_combate != ENTRADA_BOSS; i++)
                 {
                     if (projeteisInimigos[i].ativo)
                     {
@@ -1882,7 +2205,8 @@ int main(void)
                 // Colisao entre o jogador e os inimigos
                 for (int i = 0; i < MAX_INIMIGOS; i++)
                 {
-                    if (game_over || campanha_concluida || transicao_timer > 0)
+                    if (game_over || campanha_concluida || transicao_timer > 0 ||
+                        estado_combate != COMBATE_NORMAL)
                         break;
 
                     if (inimigos[i].ativo)
@@ -1973,7 +2297,14 @@ int main(void)
                 al_draw_textf(font, red, 55, 55, 0, "VIDAS: %d", lives);
                 al_draw_textf(font, cyan, LARGURA - 55, 55, ALLEGRO_ALIGN_RIGHT, "PONTOS: %d", score);
                 al_draw_text(font, white, LARGURA / 2, 65, ALLEGRO_ALIGN_CENTRE, "ASTROMATH");
-                al_draw_text(font, white, LARGURA / 2, 190, ALLEGRO_ALIGN_CENTRE, question);
+                const char* mensagem = question;
+                if (estado_combate == ENTRADA_BOSS)
+                    mensagem = "ATENCAO: CHEFAO SE APROXIMANDO!";
+                else if (estado_combate == COMBATE_BOSS)
+                    mensagem = boss.escudo_ativo
+                    ? "ESCUDO ATIVO - TAB PARA DESBLOQUEAR"
+                    : "CHEFAO VULNERAVEL!";
+                al_draw_text(font, white, LARGURA / 2, 190, ALLEGRO_ALIGN_CENTRE, mensagem);
                 al_draw_text(font, cyan, LARGURA / 2, 230,
                     ALLEGRO_ALIGN_CENTRE, nome_fase(fase_atual));
                 al_draw_textf(font, cyan, LARGURA - 55, 100,
@@ -2077,12 +2408,15 @@ int main(void)
                     font, cyan,
                     LARGURA / 2, 280,
                     ALLEGRO_ALIGN_CENTRE,
+                    estado_combate == ENTRADA_BOSS ? "CHEFAO SE APROXIMANDO" :
                     "[ TAB ] COMPUTADOR DE BORDO"
                 );
 
 
-                // Desenhar asteroide
-                for (int i = 0; i < MAX_ASTEROIDES; ++i)
+                // Desenhar somente os asteroides ativos do combate normal.
+                int quantidade_visivel = estado_combate == COMBATE_NORMAL
+                    ? quantidade_asteroides(fase_atual) : 0;
+                for (int i = 0; i < quantidade_visivel; ++i)
                 {
                     if (bitmap_Asteroide)
                     {
@@ -2138,23 +2472,31 @@ int main(void)
                 }
 
                 // Desenhar inimigos, projeteis e efeitos.
-                desenhar_inimigos(inimigos, bitmap_Inimigo, frameAtualIni, font);
+                if (estado_combate == COMBATE_NORMAL)
+                    desenhar_inimigos(inimigos, bitmap_Inimigo, frameAtualIni, font);
+                else
+                    desenhar_boss(&boss, font);
                 desenhar_projeteis(projeteis);
                 desenhar_projeteis_inimigos(projeteisInimigos);
                 desenhar_particulas(particulas);
 
-                if (computador_aberto && !game_over && !campanha_concluida)
+                if (computador_aberto && !game_over && !campanha_concluida &&
+                    estado_combate != ENTRADA_BOSS)
                 {
                     desenhar_computador_bordo(
                         font,
-                        question,
+                        estado_combate == COMBATE_BOSS
+                        ? (boss.escudo_ativo ? boss.desafio : "ESCUDO DESATIVADO - RETORNE AO COMBATE")
+                        : question,
                         scratchpad,
                         lives,
                         score,
                         nivel,
                         calor_arma,
-                        mostrar_dica,
-                        fase_atual
+                        mostrar_dica && (estado_combate != COMBATE_BOSS || boss.escudo_ativo),
+                        fase_atual,
+                        estado_combate == COMBATE_BOSS && boss.escudo_ativo,
+                        erro_resposta_boss
                     );
                 }
 
